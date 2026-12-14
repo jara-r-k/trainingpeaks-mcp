@@ -9,6 +9,7 @@ from tp_mcp.auth import (
     get_credential,
     get_storage_backend,
     is_keyring_available,
+    pin_athlete_id,
     store_credential,
     validate_auth_sync,
 )
@@ -97,12 +98,17 @@ def cmd_auth(from_browser: str | None = None) -> int:
             print("The cookie appears to be invalid. Check that you copied it correctly.")
         return 1
 
+    if result.athlete_id is None:
+        print("Could not confirm the athlete ID. Please try again.")
+        return 1
+
     # Store the credential
     store_result = store_credential(cookie)
     if not store_result.success:
         print(f"Error storing credential: {store_result.message}")
         return 1
 
+    pin_athlete_id(result.athlete_id)
     print()
     print("Authentication successful!")
     print(f"  Email: {result.email}")

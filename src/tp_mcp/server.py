@@ -17,6 +17,7 @@ from tp_mcp.auth import get_credential, validate_auth
 from tp_mcp.client.context import athlete_override
 from tp_mcp.sanitiser import sanitise_result
 from tp_mcp.tools import (
+    auth_status,
     tp_add_note_comment,
     tp_add_plan_workout_from_library,
     tp_add_workout_comment,
@@ -102,6 +103,47 @@ logger = logging.getLogger("tp-mcp")
 
 # Create the MCP server
 server = Server("trainingpeaks-mcp")
+
+# Only these tools are available over MCP. Write tools are library-only.
+# Read tools leave TrainingPeaks state unchanged. They can send query POSTs for the fitness report and workout analysis.
+READ_TOOLS = frozenset(
+    {
+        "tp_analyze_workout",
+        "tp_auth_status",
+        "tp_download_workout_file",
+        "tp_get_athlete_settings",
+        "tp_get_atp",
+        "tp_get_availability",
+        "tp_get_equipment",
+        "tp_get_events",
+        "tp_get_fitness",
+        "tp_get_focus_event",
+        "tp_get_libraries",
+        "tp_get_library_item",
+        "tp_get_library_items",
+        "tp_get_metrics",
+        "tp_get_next_event",
+        "tp_get_note",
+        "tp_get_note_comments",
+        "tp_get_notes",
+        "tp_get_nutrition",
+        "tp_get_peaks",
+        "tp_get_pool_length_settings",
+        "tp_get_profile",
+        "tp_get_training_plan",
+        "tp_get_training_plan_workouts",
+        "tp_get_weekly_summary",
+        "tp_get_workout",
+        "tp_get_workout_comments",
+        "tp_get_workout_prs",
+        "tp_get_workout_types",
+        "tp_get_workouts",
+        "tp_list_athletes",
+        "tp_list_training_plans",
+        "tp_refresh_auth",
+        "tp_validate_structure",
+    }
+)
 
 STRUCTURE_DESCRIPTION = (
     "Interval structure as a JSON object or string."
@@ -1193,7 +1235,7 @@ for _tool in TOOLS:
 @server.list_tools()
 async def list_tools() -> list[Tool]:
     """List available tools."""
-    return TOOLS
+    return [tool for tool in TOOLS if tool.name in READ_TOOLS]
 
 
 # ---------------------------------------------------------------------------
@@ -1765,7 +1807,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     athlete_target = arguments.pop("athlete", None)
     token = athlete_override.set(athlete_target)
     try:
-        handler = _TOOL_HANDLERS.get(name)
+        handler = _TOOL_HANDLERS.get(name) if name in READ_TOOLS else None
         if handler:
             result = await handler(arguments)
         else:
@@ -1810,6 +1852,7 @@ async def _validate_auth_on_startup() -> bool:
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
     logger.info("Starting TrainingPeaks MCP Server")
+    await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 
     async with stdio_server() as (read_stream, write_stream):

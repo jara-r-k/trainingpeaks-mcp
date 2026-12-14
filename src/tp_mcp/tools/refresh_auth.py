@@ -6,11 +6,21 @@ SECURITY NOTES:
 - Cookie is stored directly via store_credential(), never passed through return
 """
 
+import asyncio
 from typing import Any
 
-from tp_mcp.auth import store_credential, validate_auth
+from tp_mcp.auth import (
+    AuthStatus,
+    get_credential,
+    get_pinned_athlete_id,
+    pin_athlete_id,
+    store_credential,
+    validate_auth,
+)
 from tp_mcp.auth.browser import extract_tp_cookie
 from tp_mcp.sanitiser import sanitise_result
+
+_refresh_lock = asyncio.Lock()
 
 
 def _sanitize_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -70,8 +80,40 @@ async def tp_refresh_auth(browser: str = "auto") -> dict[str, Any]:
             "action_needed": "Log into TrainingPeaks at app.trainingpeaks.com in your browser, then try again.",
         }
 
-    # Store the valid cookie
-    store_result = store_credential(cookie)
+    if validation.athlete_id is None:
+        return {"success": False, "message": "Could not confirm the browser account. Try again or run 'tp-mcp auth'."}
+
+    # Keep the account check and write together across concurrent refresh calls.
+    async with _refresh_lock:
+        pin = get_pinned_athlete_id()
+        expected_id = pin
+        if pin is None:
+            stored = get_credential()
+            if stored.success and stored.cookie:
+                current = await validate_auth(stored.cookie)
+                if current.status == AuthStatus.NETWORK_ERROR or (current.is_valid and current.athlete_id is None):
+                    return {
+                        "success": False,
+                        "message": (
+                            "Could not confirm which account the stored login belongs to. "
+                            "Try again or run 'tp-mcp auth'."
+                        ),
+                    }
+                if current.is_valid:
+                    expected_id = current.athlete_id
+
+        if expected_id is not None and expected_id != validation.athlete_id:
+            return {
+                "success": False,
+                "message": (
+                    "Your browser is logged in to a different TrainingPeaks account. "
+                    "Run 'tp-mcp auth' to switch accounts on purpose."
+                ),
+            }
+
+        store_result = store_credential(cookie)
+        if store_result.success and pin is None:
+            pin_athlete_id(validation.athlete_id)
 
     if not store_result.success:
         return {

@@ -264,6 +264,42 @@ class TestTpUploadWorkoutFilePathSecurity:
 class TestTpDownloadWorkoutFilePathSecurity:
     """Path-traversal rejection tests for tp_download_workout_file."""
 
+    @pytest.mark.parametrize("use_default", [False, True], ids=["explicit", "default"])
+    async def test_download_preserves_existing_file(self, tmp_path, monkeypatch, use_default):
+        dest = tmp_path / "activity.fit.gz"
+        # pytest's tmp_path is outside $HOME (a restricted prefix on macOS), so validation is stubbed as elsewhere here.
+        monkeypatch.setattr("tp_mcp.tools.workout_files._validate_path", lambda *a, **k: (dest, ""))
+        monkeypatch.setattr("tp_mcp.tools.workout_files.FILE_DATA_DIR", tmp_path)
+        downloaded = b"downloaded data"
+        response = MagicMock(
+            is_error=False,
+            content_disposition='attachment; filename="activity.fit.gz"',
+            content=downloaded,
+            content_type="text/csv",
+        )
+        with patch("tp_mcp.tools.workout_files.TPClient") as client_class:
+            client = client_class.return_value.__aenter__.return_value
+            client.ensure_athlete_id = AsyncMock(return_value=9900001)
+            client.get_raw = AsyncMock(return_value=response)
+            args = {"workout_id": "999", "file_id": "1", "output_path": None if use_default else str(dest)}
+            created = await tp_download_workout_file(**args)
+            assert not created.get("isError"), created
+            assert Path(created["saved_to"]) == dest.resolve()
+            assert dest.read_bytes() == downloaded
+
+            response.content = b"second download"
+            second = await tp_download_workout_file(**args)
+
+        assert dest.read_bytes() == downloaded
+        if use_default:
+            copy = tmp_path / "activity-1.fit.gz"
+            assert Path(second["saved_to"]) == copy.resolve()
+            assert copy.read_bytes() == response.content
+        else:
+            assert second["isError"] is True
+            assert second["error_code"] == "FILE_ALREADY_EXISTS"
+            assert "already exists" in second["message"]
+
     @pytest.mark.asyncio
     async def test_etc_output_path_rejected(self):
         result = await tp_download_workout_file(
