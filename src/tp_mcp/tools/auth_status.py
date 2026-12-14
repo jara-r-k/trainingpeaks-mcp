@@ -20,6 +20,9 @@ def _read_git_sha() -> str | None:
         if not (root / ".git").exists():
             return None
 
+        if 'name = "tp-mcp"' not in (root / "pyproject.toml").read_text(encoding="utf-8").splitlines():
+            return None
+
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
         creationflags = 0
         if sys.platform == "win32":

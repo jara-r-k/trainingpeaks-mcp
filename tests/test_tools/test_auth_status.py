@@ -43,7 +43,20 @@ def test_site_packages_inside_another_checkout_has_no_sha(tmp_path, monkeypatch,
     installed_file.parent.mkdir(parents=True)
     if fake_git_marker:
         (installed_file.parents[3] / ".git").mkdir()
+        (installed_file.parents[3] / "pyproject.toml").write_text('name = "tp-mcp"\n', encoding="utf-8")
     assert _run_git(installed_file.parent, "rev-parse", "HEAD") == "a" * 40
+    monkeypatch.setattr(auth_status, "__file__", str(installed_file))
+    assert auth_status._read_git_sha.__wrapped__() is None
+
+
+@pytest.mark.parametrize("project", [None, 'name = "other"'])
+def test_target_install_in_unrelated_repo_has_no_sha(tmp_path, monkeypatch, project):
+    _run_git(tmp_path, "init", "--quiet", "--template=")
+    (tmp_path / ".git" / "HEAD").write_text("a" * 40 + "\n", encoding="ascii")
+    if project:
+        (tmp_path / "pyproject.toml").write_text(project, encoding="utf-8")
+    installed_file = tmp_path / "x" / "tp_mcp" / "tools" / "auth_status.py"
+    installed_file.parent.mkdir(parents=True)
     monkeypatch.setattr(auth_status, "__file__", str(installed_file))
     assert auth_status._read_git_sha.__wrapped__() is None
 

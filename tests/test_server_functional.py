@@ -6,6 +6,7 @@ parsing, validation, and response formatting.
 """
 
 import json
+import threading
 from importlib import reload
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +16,28 @@ import pytest
 import tp_mcp.server as server_module
 from tp_mcp.client.http import APIResponse, TPClient
 from tp_mcp.server import call_tool, list_tools
+from tp_mcp.tools import auth_status
 from tp_mcp.tools.workouts import tp_create_workout, tp_update_workout
+
+
+async def test_startup_reads_sha_before_server_run():
+    loop_thread = threading.get_ident()
+
+    def read_in_worker():
+        assert threading.get_ident() != loop_thread
+
+    async def check_startup(*args):
+        read_sha.assert_called_once_with()
+
+    with (
+        patch.object(auth_status, "_read_git_sha", side_effect=read_in_worker) as read_sha,
+        patch.object(server_module, "_validate_auth_on_startup"),
+        patch.object(server_module, "stdio_server") as transport,
+        patch.object(server_module.server, "run", side_effect=check_startup) as run,
+    ):
+        transport.return_value.__aenter__.return_value = (object(), object())
+        await server_module.run_server_async()
+        run.assert_awaited_once()
 
 
 def _parse_result(text_contents: list) -> dict:

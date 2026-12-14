@@ -7,22 +7,38 @@ from unittest.mock import call, patch
 
 import pytest
 
-from tp_mcp.auth import AuthResult, AuthStatus, CredentialResult
+from tp_mcp import auth, cli
+from tp_mcp.auth import AuthResult, AuthStatus, CredentialResult, encrypted, storage
 from tp_mcp.auth.browser import BrowserCookieResult
 from tp_mcp.tools import refresh_auth
 from tp_mcp.tools.refresh_auth import _sanitize_result
 
 
+@pytest.fixture
+def config_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(encrypted, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(encrypted, "CREDENTIALS_FILE", tmp_path / "credentials.enc")
+    return tmp_path
+
+
 @pytest.mark.parametrize(
-    ("stored_validation", "expected_success"),
+    ("pin", "stored_validation", "expected_success"),
     [
-        pytest.param(AuthResult(AuthStatus.VALID, athlete_id=9900001), True, id="same-account"),
-        pytest.param(AuthResult(AuthStatus.VALID, athlete_id=9900002), False, id="different-account"),
-        pytest.param(AuthResult(AuthStatus.EXPIRED), True, id="expired"),
-        pytest.param(None, True, id="absent"),
+        pytest.param(None, AuthResult(AuthStatus.VALID, athlete_id=9900001), True, id="same-account"),
+        pytest.param(None, AuthResult(AuthStatus.VALID, athlete_id=9900002), False, id="different-account"),
+        pytest.param(None, AuthResult(AuthStatus.NETWORK_ERROR), False, id="network-error"),
+        pytest.param(None, AuthResult(AuthStatus.VALID), False, id="unknown-stored-account"),
+        pytest.param(None, AuthResult(AuthStatus.EXPIRED), True, id="expired"),
+        pytest.param(None, AuthResult(AuthStatus.INVALID), True, id="invalid"),
+        pytest.param(None, None, True, id="absent"),
+        pytest.param(9900001, AuthResult(AuthStatus.EXPIRED), True, id="same-pin"),
+        pytest.param(9900002, AuthResult(AuthStatus.EXPIRED), False, id="different-pin"),
     ],
 )
-async def test_refresh_checks_stored_account(stored_validation, expected_success):
+async def test_refresh_checks_stored_account(config_dir, pin, stored_validation, expected_success):
+    pin_file = config_dir / "account_id"
+    if pin is not None:
+        pin_file.write_text(f"{pin}\n", encoding="ascii")
     extracted = BrowserCookieResult(success=True, cookie="synthetic_new_cookie", browser="chrome")
     stored = (
         CredentialResult(success=True, message="Stored", cookie="synthetic_old_cookie")
@@ -31,7 +47,7 @@ async def test_refresh_checks_stored_account(stored_validation, expected_success
     )
     validations = [AuthResult(AuthStatus.VALID, athlete_id=9900001)]
     expected_calls = [call(extracted.cookie)]
-    if stored_validation is not None:
+    if pin is None and stored_validation is not None:
         validations.append(stored_validation)
         expected_calls.append(call(stored.cookie))
 
@@ -49,9 +65,44 @@ async def test_refresh_checks_stored_account(stored_validation, expected_success
         assert result["athlete_id"] == 9900001
         store.assert_called_once_with(extracted.cookie)
     else:
-        assert "different TrainingPeaks account" in result["message"]
+        if stored_validation.athlete_id is None and pin is None:
+            assert "could not confirm" in result["message"].lower()
+        else:
+            assert "different TrainingPeaks account" in result["message"]
         assert "tp-mcp auth" in result["message"]
         store.assert_not_called()
+    assert auth.get_pinned_athlete_id() == (9900001 if expected_success else pin)
+
+
+@pytest.mark.parametrize("contents", [b"invalid", b"9900001\n9900002", b"\xff"])
+def test_malformed_pin_is_ignored(config_dir, contents):
+    (config_dir / "account_id").write_bytes(contents)
+    assert auth.get_pinned_athlete_id() is None
+
+
+def test_cli_auth_switches_pin(config_dir):
+    (config_dir / "account_id").write_text("9900002\n", encoding="ascii")
+    extracted = BrowserCookieResult(True, cookie="synthetic", browser="chrome")
+    with (
+        patch.object(cli, "is_keyring_available", return_value=False),
+        patch.object(cli, "get_credential", return_value=CredentialResult(False, "Absent")),
+        patch.object(cli, "extract_tp_cookie", return_value=extracted),
+        patch.object(cli, "validate_auth_sync", return_value=AuthResult(AuthStatus.VALID, athlete_id=9900001)),
+        patch.object(cli, "store_credential", return_value=CredentialResult(True, "Stored")),
+    ):
+        assert cli.cmd_auth(from_browser="chrome") == 0
+    assert (config_dir / "account_id").read_text(encoding="ascii").strip() == "9900001"
+
+
+def test_clear_removes_pin(config_dir):
+    pin = config_dir / "account_id"
+    pin.write_text("9900001\n", encoding="ascii")
+    with (
+        patch.object(storage, "is_keyring_available", return_value=False),
+        patch.object(storage, "clear_credential_encrypted", return_value=CredentialResult(True, "Cleared")),
+    ):
+        assert auth.clear_credential().success
+    assert not pin.exists()
 
 
 class TestSanitizeResult:

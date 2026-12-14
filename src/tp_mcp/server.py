@@ -17,6 +17,7 @@ from tp_mcp.auth import get_credential, validate_auth
 from tp_mcp.client.context import athlete_override
 from tp_mcp.sanitiser import sanitise_result
 from tp_mcp.tools import (
+    auth_status,
     tp_add_note_comment,
     tp_add_plan_workout_from_library,
     tp_add_workout_comment,
@@ -1851,6 +1852,7 @@ async def _validate_auth_on_startup() -> bool:
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
     logger.info("Starting TrainingPeaks MCP Server")
+    await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 
     async with stdio_server() as (read_stream, write_stream):

@@ -159,9 +159,19 @@ def _save_workout_file(
     fallback_name = f"workout_{workout_id}_file_{file_id}.fit.gz"
     safe_name = Path(filename).name if filename else fallback_name
     path = FILE_DATA_DIR / safe_name
-    with path.open("xb") as output:
-        output.write(data)
-    return str(path.resolve())
+    extensions = "".join(path.suffixes)
+    stem = safe_name.removesuffix(extensions)
+    index = 0
+    while True:
+        try:
+            output = path.open("xb")
+        except FileExistsError:
+            index += 1
+            path = FILE_DATA_DIR / f"{stem}-{index}{extensions}"
+            continue
+        with output:
+            output.write(data)
+        return str(path.resolve())
 
 
 async def tp_upload_workout_file(

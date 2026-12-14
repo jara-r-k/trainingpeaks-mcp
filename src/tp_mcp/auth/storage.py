@@ -6,6 +6,7 @@ Environment variable override is also supported for CI/testing.
 
 import os
 
+from tp_mcp.auth import encrypted
 from tp_mcp.auth.encrypted import (
     clear_credential_encrypted,
     get_credential_encrypted,
@@ -17,6 +18,23 @@ from tp_mcp.auth.keyring import get_credential as get_credential_keyring
 from tp_mcp.auth.keyring import store_credential as store_credential_keyring
 
 ENV_VAR_NAME = "TP_AUTH_COOKIE"
+
+
+def get_pinned_athlete_id() -> int | None:
+    """Read the account selected by auth or the first successful refresh."""
+    try:
+        value = (encrypted.CONFIG_DIR / "account_id").read_text(encoding="ascii").strip()
+        return int(value) if value.isdecimal() else None
+    except (OSError, ValueError):
+        return None
+
+
+def pin_athlete_id(athlete_id: int) -> None:
+    """Remember the validated account across cookie expiry."""
+    encrypted._ensure_secure_directory()
+    path = encrypted.CONFIG_DIR / "account_id"
+    path.write_text(f"{athlete_id}\n", encoding="ascii")
+    encrypted._set_file_permissions(path)
 
 
 def get_storage_backend() -> str:
@@ -104,6 +122,7 @@ def clear_credential() -> CredentialResult:
 
     # Clear from encrypted file
     results.append(clear_credential_encrypted())
+    (encrypted.CONFIG_DIR / "account_id").unlink(missing_ok=True)
 
     # Return success if any succeeded
     if any(r.success for r in results):
