@@ -6,11 +6,14 @@ SECURITY NOTES:
 - Cookie is stored directly via store_credential(), never passed through return
 """
 
+import asyncio
 from typing import Any
 
-from tp_mcp.auth import store_credential, validate_auth
+from tp_mcp.auth import get_credential, store_credential, validate_auth
 from tp_mcp.auth.browser import extract_tp_cookie
 from tp_mcp.sanitiser import sanitise_result
+
+_refresh_lock = asyncio.Lock()
 
 
 def _sanitize_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -70,8 +73,21 @@ async def tp_refresh_auth(browser: str = "auto") -> dict[str, Any]:
             "action_needed": "Log into TrainingPeaks at app.trainingpeaks.com in your browser, then try again.",
         }
 
-    # Store the valid cookie
-    store_result = store_credential(cookie)
+    # Keep the account check and write together across concurrent refresh calls.
+    async with _refresh_lock:
+        stored = get_credential()
+        if stored.success and stored.cookie:
+            current = await validate_auth(stored.cookie)
+            if current.is_valid and current.athlete_id != validation.athlete_id:
+                return {
+                    "success": False,
+                    "message": (
+                        "Your browser is logged in to a different TrainingPeaks account. "
+                        "Run 'tp-mcp auth' to switch accounts on purpose."
+                    ),
+                }
+
+        store_result = store_credential(cookie)
 
     if not store_result.success:
         return {

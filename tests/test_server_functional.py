@@ -9,10 +9,11 @@ import json
 from importlib import reload
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 import tp_mcp.server as server_module
-from tp_mcp.client.http import APIResponse
+from tp_mcp.client.http import APIResponse, TPClient
 from tp_mcp.server import call_tool, list_tools
 from tp_mcp.tools.workouts import tp_create_workout, tp_update_workout
 
@@ -30,6 +31,13 @@ def _parse_result(text_contents: list) -> dict:
 
 class TestListTools:
     """Verify which tools the server exposes."""
+
+    def test_registers_only_ping_and_tool_handlers(self):
+        assert {request.__name__ for request in server_module.server.request_handlers} == {
+            "PingRequest",
+            "ListToolsRequest",
+            "CallToolRequest",
+        }
 
     @pytest.mark.asyncio
     async def test_list_tools_returns_only_read_tools(self):
@@ -196,21 +204,97 @@ class TestUnknownTool:
         assert result["error_code"] == "UNKNOWN_TOOL"
 
     @pytest.mark.asyncio
-    async def test_write_tool_is_refused_without_calling_the_function(self):
-        name = "tp_create_workout"
-        with patch("tp_mcp.server.tp_create_workout", new_callable=AsyncMock, return_value={"success": True}) as create:
-            result = _parse_result(
-                await server_module.call_tool(
-                    name, {"date": "2026-01-10", "sport": "Run", "title": "Synthetic Run", "duration_minutes": 45}
-                )
-            )
+    @pytest.mark.parametrize("name", sorted({tool.name for tool in server_module.TOOLS} - server_module.READ_TOOLS))
+    async def test_write_tool_is_refused_without_calling_the_function(self, name):
+        assert name in server_module._TOOL_HANDLERS
+        handler = AsyncMock(return_value={"success": True})
+        with patch.dict(server_module._TOOL_HANDLERS, {name: handler}):
+            result = _parse_result(await server_module.call_tool(name, {}))
 
         assert result == {
             "isError": True,
             "error_code": "UNKNOWN_TOOL",
             "message": f"Unknown tool: {name}",
         }
-        create.assert_not_called()
+        handler.assert_not_called()
+
+
+async def test_read_tools_only_send_reads_and_query_posts(monkeypatch, mock_credential, tmp_path):
+    excluded = {
+        "tp_auth_status",  # Reads local credential storage and Git metadata.
+        "tp_download_workout_file",  # Saves a binary file to the local filesystem.
+        "tp_refresh_auth",  # Extracts browser cookies and writes local credential storage.
+    }
+    dates = {"start_date": "2026-01-05", "end_date": "2026-01-11"}
+    workout = {"workout_id": "123"}
+    plan = {"plan_id": 123}
+    args_by_tool = {
+        "tp_analyze_workout": workout,
+        "tp_get_atp": dates,
+        "tp_get_availability": dates,
+        "tp_get_events": dates,
+        "tp_get_fitness": dates,
+        "tp_get_library_item": {"library_id": "123", "item_id": "456"},
+        "tp_get_library_items": {"library_id": "123"},
+        "tp_get_metrics": dates,
+        "tp_get_note": {"note_id": "123"},
+        "tp_get_note_comments": {"note_id": "123"},
+        "tp_get_notes": dates,
+        "tp_get_nutrition": dates,
+        "tp_get_peaks": {"sport": "Bike", "pr_type": "power5sec", "days": 1},
+        "tp_get_training_plan": plan,
+        "tp_get_training_plan_workouts": plan,
+        "tp_get_weekly_summary": {"week_of": dates["start_date"]},
+        "tp_get_workout": workout,
+        "tp_get_workout_comments": workout,
+        "tp_get_workout_prs": workout,
+        "tp_get_workouts": dates,
+        "tp_validate_structure": {
+            "structure": json.dumps({
+                "steps": [{"name": "Steady", "duration_seconds": 60, "intensity_min": 75, "intensity_max": 75}],
+            }),
+        },
+    }
+    athlete_id = 9900001
+    query_paths = {
+        f"/fitness/v1/athletes/{athlete_id}/reporting/performancedata/2026-01-05/2026-01-11",
+        "/workout-analysis/v2/analyze/summary",
+        "/workout-analysis/v2/analyze/charts",
+        "/workout-analysis/v2/analyze/laps",
+    }
+    requests = []
+
+    def respond(request):
+        path = request.url.path
+        requests.append((request.method, path))
+        body = {
+            "/users/v3/token": {"success": True, "token": {"access_token": "synthetic_token"}},
+            "/users/v3/user": {"user": {"personId": athlete_id}},
+            "/plans/v1/plans/123": {"startDate": dates["start_date"], "dayCount": 7},
+            "/exerciselibrary/v2/libraries/123/items": [{"exerciseLibraryItemId": 456}],
+            f"/fitness/v1/athletes/{athlete_id}/settings": {"athleteId": athlete_id},
+            f"/fitness/v6/athletes/{athlete_id}/workouts/123": {"workoutId": 123, "workoutDay": dates["start_date"]},
+        }.get(path, {})
+        return httpx.Response(200, json=body)
+
+    async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: async_client(transport=transport, **kwargs))
+    monkeypatch.setattr("tp_mcp.tools.analyze.ANALYSIS_DATA_DIR", tmp_path)
+    monkeypatch.setattr("tp_mcp.client.http.MIN_REQUEST_INTERVAL", 0)
+    for cache in ("_cached_athlete_id", "_cached_user_data", "_shared_token_cache", "_response_cache"):
+        monkeypatch.setattr(TPClient, cache, None)
+
+    for name in sorted(server_module.READ_TOOLS - excluded):
+        TPClient._response_cache = None
+        TPClient._cached_user_data = None
+        start = len(requests)
+        result = _parse_result(await call_tool(name, dict(args_by_tool.get(name, {}))))
+        assert not result.get("isError"), (name, result)
+        assert name == "tp_validate_structure" or requests[start:], name
+
+    assert all(method in {"GET", "POST"} for method, _ in requests), requests
+    assert {path for method, path in requests if method == "POST"} == query_paths
 
 
 # ---------------------------------------------------------------------------

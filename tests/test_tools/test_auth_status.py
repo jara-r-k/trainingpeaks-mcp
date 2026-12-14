@@ -1,20 +1,94 @@
 """Tests for tp_auth_status tool."""
 
+import os
 import re
+import subprocess
 from datetime import datetime, timedelta
+from importlib import reload
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from tp_mcp.auth.keyring import CredentialResult
 from tp_mcp.auth.validator import AuthResult, AuthStatus
+from tp_mcp.tools import auth_status
 from tp_mcp.tools.auth_status import tp_auth_status
 
 
 def _assert_server_identity(result):
     sha = result["server_git_sha"]
-    assert sha is None or re.fullmatch(r"[0-9a-f]{40}", sha)
+    assert sha is None or re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha)
     assert datetime.fromisoformat(result["server_started_at"]).utcoffset() == timedelta(0)
+
+
+def _run_git(root, *args):
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        env={k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=5,
+    ).stdout.decode("ascii").strip()
+
+
+@pytest.mark.parametrize("fake_git_marker", [False, True])
+def test_site_packages_inside_another_checkout_has_no_sha(tmp_path, monkeypatch, fake_git_marker):
+    _run_git(tmp_path, "init", "--quiet", "--template=")
+    # A detached HEAD is enough for rev-parse to report a SHA without a commit.
+    (tmp_path / ".git" / "HEAD").write_text("a" * 40 + "\n", encoding="ascii")
+    installed_file = tmp_path / "venv" / "site-packages" / "tp_mcp" / "tools" / "auth_status.py"
+    installed_file.parent.mkdir(parents=True)
+    if fake_git_marker:
+        (installed_file.parents[3] / ".git").mkdir()
+    assert _run_git(installed_file.parent, "rev-parse", "HEAD") == "a" * 40
+    monkeypatch.setattr(auth_status, "__file__", str(installed_file))
+    assert auth_status._read_git_sha.__wrapped__() is None
+
+
+def test_checkout_sha_ignores_git_environment(tmp_path, monkeypatch):
+    root = Path(auth_status.__file__).resolve().parents[3]
+    assert Path(_run_git(root, "rev-parse", "--show-toplevel")).resolve() == root
+    expected = _run_git(root, "rev-parse", "HEAD")
+    assert re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected)
+    assert auth_status._read_git_sha.__wrapped__() == expected
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nonexistent"))
+    assert auth_status._read_git_sha.__wrapped__() == expected
+
+
+def test_import_does_not_run_git():
+    with patch.object(subprocess, "run") as run, patch.object(subprocess, "check_output") as check_output:
+        reload(auth_status)
+    run.assert_not_called()
+    check_output.assert_not_called()
+
+
+@pytest.mark.parametrize("git_sha", ["a" * 40, "b" * 64, None])
+async def test_auth_status_reads_git_once(git_sha):
+    reload(auth_status)
+    cred = CredentialResult(success=False, message="No credential")
+    root = Path(auth_status.__file__).resolve().parents[3]
+
+    def run_git(args, *, stdout, timeout, **kwargs):
+        if git_sha is None:
+            raise subprocess.TimeoutExpired(args, timeout)
+        stdout.write(os.fsencode(root) if args[-1] == "--show-toplevel" else git_sha.encode("ascii"))
+
+    with (
+        patch.object(subprocess, "run", side_effect=run_git) as run,
+        patch.object(auth_status, "get_credential", return_value=cred),
+    ):
+        try:
+            first = await auth_status.tp_auth_status()
+            calls = run.call_count
+            second = await auth_status.tp_auth_status()
+            assert first["server_git_sha"] == second["server_git_sha"] == git_sha
+            assert first["server_started_at"] == second["server_started_at"]
+            assert run.call_count == calls == (1 if git_sha is None else 2)
+        finally:
+            auth_status._read_git_sha.cache_clear()
 
 
 class TestTpAuthStatus:

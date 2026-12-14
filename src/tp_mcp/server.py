@@ -104,6 +104,7 @@ logger = logging.getLogger("tp-mcp")
 server = Server("trainingpeaks-mcp")
 
 # Only these tools are available over MCP. Write tools are library-only.
+# Read tools leave TrainingPeaks state unchanged. They can send query POSTs for the fitness report and workout analysis.
 READ_TOOLS = frozenset(
     {
         "tp_analyze_workout",

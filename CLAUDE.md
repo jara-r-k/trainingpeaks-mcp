@@ -9,6 +9,7 @@
 ## Project Overview
 
 The MCP server (v2.0.0) lists only read tools over stdio. Write functions are library-only.
+Read tools leave TrainingPeaks state unchanged. The fitness report and workout analysis tools use query POSTs.
 Cookie-based auth (browser session → JWT token exchange). Published open-source under MIT.
 
 ## Tech Stack

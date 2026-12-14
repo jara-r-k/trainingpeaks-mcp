@@ -3,7 +3,55 @@
 These tests verify that cookie values can NEVER leak into tool output.
 """
 
+from unittest.mock import call, patch
+
+import pytest
+
+from tp_mcp.auth import AuthResult, AuthStatus, CredentialResult
+from tp_mcp.auth.browser import BrowserCookieResult
+from tp_mcp.tools import refresh_auth
 from tp_mcp.tools.refresh_auth import _sanitize_result
+
+
+@pytest.mark.parametrize(
+    ("stored_validation", "expected_success"),
+    [
+        pytest.param(AuthResult(AuthStatus.VALID, athlete_id=9900001), True, id="same-account"),
+        pytest.param(AuthResult(AuthStatus.VALID, athlete_id=9900002), False, id="different-account"),
+        pytest.param(AuthResult(AuthStatus.EXPIRED), True, id="expired"),
+        pytest.param(None, True, id="absent"),
+    ],
+)
+async def test_refresh_checks_stored_account(stored_validation, expected_success):
+    extracted = BrowserCookieResult(success=True, cookie="synthetic_new_cookie", browser="chrome")
+    stored = (
+        CredentialResult(success=True, message="Stored", cookie="synthetic_old_cookie")
+        if stored_validation is not None
+        else CredentialResult(success=False, message="No credential")
+    )
+    validations = [AuthResult(AuthStatus.VALID, athlete_id=9900001)]
+    expected_calls = [call(extracted.cookie)]
+    if stored_validation is not None:
+        validations.append(stored_validation)
+        expected_calls.append(call(stored.cookie))
+
+    with (
+        patch.object(refresh_auth, "extract_tp_cookie", return_value=extracted),
+        patch.object(refresh_auth, "get_credential", return_value=stored),
+        patch.object(refresh_auth, "validate_auth", side_effect=validations) as validate,
+        patch.object(refresh_auth, "store_credential", return_value=CredentialResult(True, "Stored")) as store,
+    ):
+        result = await refresh_auth.tp_refresh_auth()
+
+    assert result["success"] is expected_success
+    assert validate.await_args_list == expected_calls
+    if expected_success:
+        assert result["athlete_id"] == 9900001
+        store.assert_called_once_with(extracted.cookie)
+    else:
+        assert "different TrainingPeaks account" in result["message"]
+        assert "tp-mcp auth" in result["message"]
+        store.assert_not_called()
 
 
 class TestSanitizeResult:
