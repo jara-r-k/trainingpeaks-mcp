@@ -57,7 +57,9 @@ class CreateWorkoutInput(BaseModel):
     date: date_type | datetime_type
     sport: str
     title: str = Field(min_length=1, max_length=200)
-    duration_minutes: int | None = Field(default=None, ge=1, le=1440)
+    # Fractional minutes are allowed: TP stores structure-derived times such as 72.4 min
+    # (4,344 s); the handler sends minutes / 60.0, which equals TP's stored hours.
+    duration_minutes: float | None = Field(default=None, gt=0, le=1440)
     description: str | None = Field(default=None, max_length=2000)
     distance_km: float | None = Field(default=None, gt=0, le=1000)
     tss_planned: float | None = Field(default=None, gt=0, le=2000)
@@ -68,6 +70,7 @@ class CreateWorkoutInput(BaseModel):
     feeling: int | None = Field(default=None, ge=0, le=10)
     rpe: int | None = Field(default=None, ge=1, le=10)
     is_hidden: bool | None = None
+    allow_unplanned: bool = Field(default=False, strict=True)
 
     @field_validator("date", mode="before")
     @classmethod
@@ -92,13 +95,25 @@ class CreateWorkoutInput(BaseModel):
     def check_duration_or_structure(self) -> "CreateWorkoutInput":
         if self.structure is not None and self.structured_workout is not None:
             raise ValueError("Provide only one of structure or structured_workout")
+        if self.allow_unplanned and (
+            self.sport != "Crosstrain" or self.is_hidden is not True
+            or any(value is not None for value in (
+                self.duration_minutes, self.distance_km, self.tss_planned,
+                self.structure, self.structured_workout, self.subtype_id,
+                self.tags, self.feeling, self.rpe,
+            ))
+        ):
+            raise ValueError("allow_unplanned requires a figureless Hidden Crosstrain card")
         if (
-            self.duration_minutes is None
+            not self.allow_unplanned
+            and self.duration_minutes is None
+            and self.distance_km is None
             and self.structure is None
             and self.structured_workout is None
         ):
             raise ValueError(
-                "Either duration_minutes, structure, or structured_workout must be provided",
+                "Either duration_minutes, distance_km, structure, or structured_workout"
+                " must be provided",
             )
         return self
 
