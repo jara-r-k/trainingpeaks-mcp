@@ -8,7 +8,7 @@
 
 ## Project Overview
 
-Python MCP server (v2.0.0) exposing 52 TrainingPeaks tools to Claude Code/Desktop via stdio.
+The MCP server (v2.0.0) lists only read tools over stdio. Write functions are library-only.
 Cookie-based auth (browser session → JWT token exchange). Published open-source under MIT.
 
 ## Tech Stack
@@ -27,7 +27,7 @@ Cookie-based auth (browser session → JWT token exchange). Published open-sourc
 
 ```
 src/tp_mcp/
-├── server.py          # MCP server — imports & registers all 52 tools
+├── server.py          # MCP server that lists and dispatches read tools only
 ├── cli.py             # CLI entrypoint (tp-mcp serve|auth|auth-status|config)
 ├── auth/              # Cookie storage, token exchange, validation
 │   ├── browser.py     # browser-cookie3 extraction (hardcoded .trainingpeaks.com)

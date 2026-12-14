@@ -6,12 +6,15 @@ parsing, validation, and response formatting.
 """
 
 import json
+from importlib import reload
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
+import tp_mcp.server as server_module
 from tp_mcp.client.http import APIResponse
 from tp_mcp.server import call_tool, list_tools
+from tp_mcp.tools.workouts import tp_create_workout, tp_update_workout
 
 
 def _parse_result(text_contents: list) -> dict:
@@ -26,100 +29,122 @@ def _parse_result(text_contents: list) -> dict:
 
 
 class TestListTools:
-    """Verify tool listing works and includes expected tools."""
+    """Verify which tools the server exposes."""
 
     @pytest.mark.asyncio
-    async def test_list_tools_returns_all_tools(self):
-        tools = await list_tools()
-        names = {t.name for t in tools}
-        # Core tools that must always exist
-        core_tools = {
-            "tp_auth_status",
-            "tp_get_profile",
-            "tp_get_workouts",
-            "tp_get_workout",
-            "tp_get_workout_prs",
-            "tp_get_peaks",
-            "tp_get_fitness",
+    async def test_list_tools_returns_only_read_tools(self):
+        expected = {
             "tp_analyze_workout",
-            "tp_create_workout",
-            "tp_refresh_auth",
-        }
-        assert core_tools.issubset(names)
-        # v2.0 tools
-        v2_tools = {
-            "tp_update_workout",
-            "tp_delete_workout",
-            "tp_copy_workout",
-            "tp_reorder_workouts",
-            "tp_get_workout_comments",
-            "tp_add_workout_comment",
-            "tp_validate_structure",
-            "tp_get_workout_types",
-            "tp_get_atp",
-            "tp_get_weekly_summary",
-            "tp_get_athlete_settings",
-            "tp_update_ftp",
-            "tp_update_hr_zones",
-            "tp_update_speed_zones",
-            "tp_update_nutrition",
-            "tp_get_pool_length_settings",
-            "tp_log_metrics",
-            "tp_get_metrics",
-            "tp_get_nutrition",
-            "tp_get_equipment",
-            "tp_create_equipment",
-            "tp_update_equipment",
-            "tp_delete_equipment",
-            "tp_get_focus_event",
-            "tp_get_next_event",
-            "tp_get_events",
-            "tp_create_event",
-            "tp_update_event",
-            "tp_delete_event",
-            "tp_create_note",
-            "tp_delete_note",
-            "tp_get_note",
-            "tp_get_notes",
-            "tp_update_note",
-            "tp_get_note_comments",
-            "tp_add_note_comment",
-            "tp_get_availability",
-            "tp_create_availability",
-            "tp_delete_availability",
-            "tp_get_libraries",
-            "tp_get_library_items",
-            "tp_get_library_item",
-            "tp_create_library",
-            "tp_delete_library",
-            "tp_create_library_item",
-            "tp_update_library_item",
-            "tp_schedule_library_workout",
-            "tp_list_athletes",
-            "tp_upload_workout_file",
+            "tp_auth_status",
             "tp_download_workout_file",
-            "tp_delete_workout_file",
-            "tp_pair_workout",
-            "tp_unpair_workout",
-            "tp_list_training_plans",
+            "tp_get_athlete_settings",
+            "tp_get_atp",
+            "tp_get_availability",
+            "tp_get_equipment",
+            "tp_get_events",
+            "tp_get_fitness",
+            "tp_get_focus_event",
+            "tp_get_libraries",
+            "tp_get_library_item",
+            "tp_get_library_items",
+            "tp_get_metrics",
+            "tp_get_next_event",
+            "tp_get_note",
+            "tp_get_note_comments",
+            "tp_get_notes",
+            "tp_get_nutrition",
+            "tp_get_peaks",
+            "tp_get_pool_length_settings",
+            "tp_get_profile",
             "tp_get_training_plan",
             "tp_get_training_plan_workouts",
-            "tp_copy_plan_workout",
-            "tp_create_training_plan",
+            "tp_get_weekly_summary",
+            "tp_get_workout",
+            "tp_get_workout_comments",
+            "tp_get_workout_prs",
+            "tp_get_workout_types",
+            "tp_get_workouts",
+            "tp_list_athletes",
+            "tp_list_training_plans",
+            "tp_refresh_auth",
+            "tp_validate_structure",
+        }
+        names = [tool.name for tool in await list_tools()]
+        assert set(names) == server_module.READ_TOOLS == expected
+        assert len(names) == len(expected)
+        assert not any(
+            name.startswith((
+                "tp_create_", "tp_update_", "tp_delete_", "tp_copy_", "tp_schedule_", "tp_log_",
+                "tp_pair_", "tp_unpair_", "tp_upload_", "tp_reorder_", "tp_add_",
+            ))
+            for name in server_module.READ_TOOLS
+        )
+        assert "tp_apply_training_plan" not in names
+
+    @pytest.mark.asyncio
+    async def test_write_environment_variable_does_not_enable_writes(self, monkeypatch):
+        expected = server_module.READ_TOOLS
+        try:
+            with monkeypatch.context() as env:
+                env.setenv("TP_MCP_WRITE", "1")
+                module = reload(server_module)
+                assert {tool.name for tool in await module.list_tools()} == module.READ_TOOLS == expected
+        finally:
+            reload(server_module)
+
+    def test_all_tool_definitions_are_classified(self):
+        defined = {tool.name for tool in server_module.TOOLS}
+        write_tools = {
+            "tp_add_note_comment",
             "tp_add_plan_workout_from_library",
+            "tp_add_workout_comment",
+            "tp_copy_plan_workout",
+            "tp_copy_workout",
+            "tp_create_availability",
+            "tp_create_equipment",
+            "tp_create_event",
+            "tp_create_library",
+            "tp_create_library_item",
+            "tp_create_note",
             "tp_create_plan_workout",
+            "tp_create_training_plan",
+            "tp_create_workout",
+            "tp_delete_availability",
+            "tp_delete_equipment",
+            "tp_delete_event",
+            "tp_delete_library",
+            "tp_delete_note",
             "tp_delete_plan_workout",
             "tp_delete_training_plan",
+            "tp_delete_workout",
+            "tp_delete_workout_file",
+            "tp_log_metrics",
+            "tp_pair_workout",
+            "tp_reorder_workouts",
+            "tp_schedule_library_workout",
+            "tp_unpair_workout",
+            "tp_update_equipment",
+            "tp_update_event",
+            "tp_update_ftp",
+            "tp_update_hr_zones",
+            "tp_update_library_item",
+            "tp_update_note",
+            "tp_update_nutrition",
+            "tp_update_speed_zones",
+            "tp_update_workout",
+            "tp_upload_workout_file",
         }
-        assert v2_tools.issubset(names)
-        # Bulk plan apply writes visible workouts; it must not be exposed.
-        assert "tp_apply_training_plan" not in names
-        assert len(names) == len(core_tools) + len(v2_tools)
+        assert defined == server_module.READ_TOOLS | write_tools
+        assert defined - server_module.READ_TOOLS == write_tools
+        assert not any(
+            name.startswith(("tp_get_", "tp_list_", "tp_analyze_", "tp_validate_"))
+            for name in write_tools
+        )
 
     @pytest.mark.asyncio
     async def test_create_workout_schema_includes_new_fields(self):
         """The tp_create_workout schema should advertise optional structured_workout support."""
-        tools = await list_tools()
+        tools = server_module.TOOLS
         cw = next(t for t in tools if t.name == "tp_create_workout")
         props = cw.inputSchema["properties"]
         assert "distance_km" in props
@@ -134,7 +159,7 @@ class TestListTools:
 
     @pytest.mark.asyncio
     async def test_update_workout_schema_includes_structured_workout(self):
-        tools = await list_tools()
+        tools = server_module.TOOLS
         uw = next(t for t in tools if t.name == "tp_update_workout")
         props = uw.inputSchema["properties"]
         assert "structure" in props
@@ -144,7 +169,7 @@ class TestListTools:
     @pytest.mark.asyncio
     async def test_workout_tools_schema_advertises_datetime_dates(self):
         """Create/update workout schemas should document datetime support."""
-        tools = await list_tools()
+        tools = server_module.TOOLS
         create_tool = next(t for t in tools if t.name == "tp_create_workout")
         update_tool = next(t for t in tools if t.name == "tp_update_workout")
 
@@ -169,6 +194,23 @@ class TestUnknownTool:
         result = _parse_result(await call_tool("nonexistent_tool", {}))
         assert result["isError"] is True
         assert result["error_code"] == "UNKNOWN_TOOL"
+
+    @pytest.mark.asyncio
+    async def test_write_tool_is_refused_without_calling_the_function(self):
+        name = "tp_create_workout"
+        with patch("tp_mcp.server.tp_create_workout", new_callable=AsyncMock, return_value={"success": True}) as create:
+            result = _parse_result(
+                await server_module.call_tool(
+                    name, {"date": "2026-01-10", "sport": "Run", "title": "Synthetic Run", "duration_minutes": 45}
+                )
+            )
+
+        assert result == {
+            "isError": True,
+            "error_code": "UNKNOWN_TOOL",
+            "message": f"Unknown tool: {name}",
+        }
+        create.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -359,73 +401,53 @@ class TestAnalyzeWorkoutDispatch:
 
 
 # ---------------------------------------------------------------------------
-# call_tool: tp_create_workout  (full dispatch including new fields)
+# Library calls: tp_create_workout
 # ---------------------------------------------------------------------------
 
 
-class TestCreateWorkoutDispatch:
-    """Functional tests for tp_create_workout through server dispatch."""
+class TestCreateWorkoutLibrary:
+    """Functional tests for tp_create_workout as a library call."""
 
     @pytest.mark.asyncio
     async def test_invalid_sport_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Hockey",
-                    "title": "Game",
-                    "duration_minutes": 60,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Hockey",
+            title="Game",
+            duration_minutes=60,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 
     @pytest.mark.asyncio
     async def test_empty_title_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Run",
-                    "title": "",
-                    "duration_minutes": 60,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Run",
+            title="",
+            duration_minutes=60,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 
     @pytest.mark.asyncio
     async def test_duration_zero_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Run",
-                    "title": "Test",
-                    "duration_minutes": 0,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Run",
+            title="Test",
+            duration_minutes=0,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 
     @pytest.mark.asyncio
     async def test_title_too_long_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Run",
-                    "title": "x" * 201,
-                    "duration_minutes": 60,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Run",
+            title="x" * 201,
+            duration_minutes=60,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
@@ -444,20 +466,15 @@ class TestCreateWorkoutDispatch:
 
         with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
             mock_instance = AsyncMock()
-            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=9900001)
             mock_instance.post = AsyncMock(return_value=create_response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = _parse_result(
-                await call_tool(
-                    "tp_create_workout",
-                    {
-                        "date": "2026-01-10",
-                        "sport": "Run",
-                        "title": "Easy Run",
-                        "duration_minutes": 45,
-                    },
-                )
+            result = await tp_create_workout(
+                date_str="2026-01-10",
+                sport="Run",
+                title="Easy Run",
+                duration_minutes=45,
             )
 
         assert result["success"] is True
@@ -467,7 +484,8 @@ class TestCreateWorkoutDispatch:
         assert "tssPlanned" not in payload
 
     @pytest.mark.asyncio
-    async def test_hidden_reaches_api_payload(self):
+    @pytest.mark.parametrize("is_hidden", [None, True, False])
+    async def test_hidden_reaches_api_payload(self, is_hidden):
         """The public is_hidden argument should map to TrainingPeaks isHidden."""
         create_response = APIResponse(
             success=True,
@@ -476,30 +494,28 @@ class TestCreateWorkoutDispatch:
 
         with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
             mock_instance = AsyncMock()
-            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=9900001)
             mock_instance.post = AsyncMock(return_value=create_response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = _parse_result(
-                await call_tool(
-                    "tp_create_workout",
-                    {
-                        "date": "2026-01-10",
-                        "sport": "Run",
-                        "title": "Hidden Run",
-                        "duration_minutes": 45,
-                        "is_hidden": True,
-                    },
-                )
+            result = await tp_create_workout(
+                date_str="2026-01-10",
+                sport="Run",
+                title="Hidden Run",
+                duration_minutes=45,
+                is_hidden=is_hidden,
             )
 
         assert result["success"] is True
         payload = mock_instance.post.call_args[1]["json"]
-        assert payload["isHidden"] is True
+        if is_hidden is None:
+            assert "isHidden" not in payload
+        else:
+            assert payload["isHidden"] is is_hidden
 
     @pytest.mark.asyncio
     async def test_datetime_date_reaches_api_payload(self):
-        """Create should pass an explicit start time through the MCP handler."""
+        """Create should pass an explicit start time through the library function."""
         create_response = APIResponse(
             success=True,
             data={
@@ -512,20 +528,15 @@ class TestCreateWorkoutDispatch:
 
         with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
             mock_instance = AsyncMock()
-            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=9900001)
             mock_instance.post = AsyncMock(return_value=create_response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = _parse_result(
-                await call_tool(
-                    "tp_create_workout",
-                    {
-                        "date": "2026-01-10T18:15:00",
-                        "sport": "Run",
-                        "title": "Evening Run",
-                        "duration_minutes": 45,
-                    },
-                )
+            result = await tp_create_workout(
+                date_str="2026-01-10T18:15:00",
+                sport="Run",
+                title="Evening Run",
+                duration_minutes=45,
             )
 
         assert result["success"] is True
@@ -548,30 +559,25 @@ class TestCreateWorkoutDispatch:
 
         with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
             mock_instance = AsyncMock()
-            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=9900001)
             mock_instance.post = AsyncMock(return_value=create_response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = _parse_result(
-                await call_tool(
-                    "tp_create_workout",
-                    {
-                        "date": "2026-02-01",
-                        "sport": "Bike",
-                        "title": "Long Ride",
-                        "duration_minutes": 240,
-                        "description": "Endurance ride with tempo intervals",
-                        "distance_km": 120.5,
-                        "tss_planned": 280.0,
-                    },
-                )
+            result = await tp_create_workout(
+                date_str="2026-02-01",
+                sport="Bike",
+                title="Long Ride",
+                duration_minutes=240,
+                description="Endurance ride with tempo intervals",
+                distance_km=120.5,
+                tss_planned=280.0,
             )
 
         assert result["success"] is True
         assert result["workout_id"] == 9002
 
         payload = mock_instance.post.call_args[1]["json"]
-        assert payload["athleteId"] == 123
+        assert payload["athleteId"] == 9900001
         assert payload["title"] == "Long Ride"
         assert payload["totalTimePlanned"] == 4.0  # 240 min -> 4 hours
         assert payload["distancePlanned"] == 120500.0  # 120.5 km -> metres
@@ -584,29 +590,24 @@ class TestCreateWorkoutDispatch:
 
     @pytest.mark.asyncio
     async def test_negative_distance_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Run",
-                    "title": "Test",
-                    "duration_minutes": 60,
-                    "distance_km": -5,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Run",
+            title="Test",
+            duration_minutes=60,
+            distance_km=-5,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 
 
 # ---------------------------------------------------------------------------
-# call_tool: tp_update_workout
+# Library calls: tp_update_workout
 # ---------------------------------------------------------------------------
 
 
-class TestUpdateWorkoutDispatch:
-    """Functional tests for tp_update_workout through server dispatch."""
+class TestUpdateWorkoutLibrary:
+    """Functional tests for tp_update_workout as a library call."""
 
     @pytest.mark.asyncio
     async def test_datetime_date_reaches_api_payload(self):
@@ -622,20 +623,15 @@ class TestUpdateWorkoutDispatch:
 
         with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
             mock_instance = AsyncMock()
-            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=9900001)
             mock_instance.get = AsyncMock(return_value=get_response)
             mock_instance.put = AsyncMock(return_value=put_response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = _parse_result(
-                await call_tool(
-                    "tp_update_workout",
-                    {
-                        "workout_id": "1001",
-                        "date": "2026-04-14T16:45:00",
-                        "description": "Kräftigung",
-                    },
-                )
+            result = await tp_update_workout(
+                workout_id="1001",
+                date="2026-04-14T16:45:00",
+                description="Kräftigung",
             )
 
         assert result["success"] is True
@@ -646,17 +642,12 @@ class TestUpdateWorkoutDispatch:
 
     @pytest.mark.asyncio
     async def test_negative_tss_rejected(self):
-        result = _parse_result(
-            await call_tool(
-                "tp_create_workout",
-                {
-                    "date": "2026-01-10",
-                    "sport": "Run",
-                    "title": "Test",
-                    "duration_minutes": 60,
-                    "tss_planned": -10,
-                },
-            )
+        result = await tp_create_workout(
+            date_str="2026-01-10",
+            sport="Run",
+            title="Test",
+            duration_minutes=60,
+            tss_planned=-10,
         )
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"

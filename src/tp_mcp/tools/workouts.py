@@ -512,8 +512,9 @@ async def tp_create_workout(
             "workoutTypeFamilyId": family_id,
             "workoutTypeValueId": type_id,
             "title": params.title,
-            "isHidden": params.is_hidden if params.is_hidden is not None else False,
         }
+        if params.is_hidden is not None:
+            payload["isHidden"] = params.is_hidden
         if isinstance(params.date, datetime_type):
             payload["startTimePlanned"] = _format_start_time_planned(params.date)
         if params.subtype_id is not None:

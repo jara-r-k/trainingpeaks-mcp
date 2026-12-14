@@ -299,7 +299,7 @@ class TestTpCreateWorkout:
         assert payload["workoutTypeValueId"] == 3
         assert payload["title"] == "Morning Run"
         assert payload["totalTimePlanned"] == 1.0  # 60 min -> 1.0 hours
-        assert payload["isHidden"] is False
+        assert "isHidden" not in payload
 
     @pytest.mark.asyncio
     async def test_create_workout_hidden(self):

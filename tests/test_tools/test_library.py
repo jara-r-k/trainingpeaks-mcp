@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+import tp_mcp.server as server_module
 from tp_mcp.client.http import APIResponse
-from tp_mcp.server import call_tool, list_tools
 from tp_mcp.tools.library import (
     tp_create_library,
     tp_create_library_item,
@@ -197,24 +197,23 @@ class TestCreateLibraryItem:
             expected["coachComments"] = optional["coach_comments"]
         client.post.assert_awaited_once_with("/exerciselibrary/v1/libraries/1/items", json=expected)
 
-    async def test_create_coach_comments_schema_and_dispatch(self):
-        tool = next(tool for tool in await list_tools() if tool.name == "tp_create_library_item")
+    async def test_create_coach_comments_schema_and_payload(self):
+        tool = next(tool for tool in server_module.TOOLS if tool.name == "tp_create_library_item")
         assert tool.inputSchema["properties"]["coach_comments"]["type"] == "string"
         assert "coach_comments" not in tool.inputSchema["required"]
         comments = "  Keep the last effort controlled.\nFinish easy.  "
-        with patch("tp_mcp.server.tp_create_library_item", new_callable=AsyncMock) as create_item:
-            create_item.return_value = {"success": True}
-            await call_tool(
-                "tp_create_library_item",
-                {
-                    "library_id": "1",
-                    "name": "Synthetic swim",
-                    "sport_family_id": 1,
-                    "sport_type_id": 1,
-                    "coach_comments": comments,
-                },
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            client = AsyncMock()
+            client.ensure_athlete_id.return_value = 9900001
+            client.post.return_value = APIResponse(success=True, data={"exerciseLibraryItemId": 20})
+            mock_client.return_value.__aenter__.return_value = client
+
+            result = await tp_create_library_item(
+                library_id="1", name="Synthetic swim", sport_family_id=1, sport_type_id=1, coach_comments=comments
             )
-        assert create_item.await_args.kwargs["coach_comments"] == comments
+
+        assert result["success"] is True
+        assert client.post.await_args.kwargs["json"]["coachComments"] == comments
 
     @pytest.mark.asyncio
     async def test_create_includes_distance_planned(self):
@@ -295,26 +294,23 @@ class TestCreateLibraryItem:
         mock_client.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_create_schema_and_dispatch_include_distance_m(self):
-        tools = await list_tools()
-        tool = next(tool for tool in tools if tool.name == "tp_create_library_item")
+    async def test_create_schema_and_payload_include_distance_m(self):
+        tool = next(tool for tool in server_module.TOOLS if tool.name == "tp_create_library_item")
         assert tool.inputSchema["properties"]["distance_m"]["exclusiveMinimum"] == 0
         assert "distance_m" not in tool.inputSchema["required"]
 
-        with patch("tp_mcp.server.tp_create_library_item", new_callable=AsyncMock) as create_item:
-            create_item.return_value = {"success": True}
-            await call_tool(
-                "tp_create_library_item",
-                {
-                    "library_id": "1",
-                    "name": "Swim",
-                    "sport_family_id": 1,
-                    "sport_type_id": 1,
-                    "distance_m": 1500.0,
-                },
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            client = AsyncMock()
+            client.ensure_athlete_id.return_value = 9900001
+            client.post.return_value = APIResponse(success=True, data={"exerciseLibraryItemId": 20})
+            mock_client.return_value.__aenter__.return_value = client
+
+            result = await tp_create_library_item(
+                library_id="1", name="Swim", sport_family_id=1, sport_type_id=1, distance_m=1500.0
             )
 
-        assert create_item.await_args.kwargs["distance_m"] == 1500.0
+        assert result["success"] is True
+        assert client.post.await_args.kwargs["json"]["distancePlanned"] == 1500.0
 
 
 class TestScheduleLibraryWorkout:

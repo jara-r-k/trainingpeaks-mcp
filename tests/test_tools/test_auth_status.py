@@ -1,5 +1,7 @@
 """Tests for tp_auth_status tool."""
 
+import re
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -7,6 +9,12 @@ import pytest
 from tp_mcp.auth.keyring import CredentialResult
 from tp_mcp.auth.validator import AuthResult, AuthStatus
 from tp_mcp.tools.auth_status import tp_auth_status
+
+
+def _assert_server_identity(result):
+    sha = result["server_git_sha"]
+    assert sha is None or re.fullmatch(r"[0-9a-f]{40}", sha)
+    assert datetime.fromisoformat(result["server_started_at"]).utcoffset() == timedelta(0)
 
 
 class TestTpAuthStatus:
@@ -18,7 +26,7 @@ class TestTpAuthStatus:
         mock_cred = CredentialResult(success=True, message="OK", cookie="test_cookie")
         mock_result = AuthResult(
             status=AuthStatus.VALID,
-            athlete_id=123,
+            athlete_id=9900001,
             email="test@example.com",
         )
 
@@ -35,9 +43,10 @@ class TestTpAuthStatus:
                     result = await tp_auth_status()
 
         assert result["valid"] is True
-        assert result["athlete_id"] == 123
+        assert result["athlete_id"] == 9900001
         assert result["email"] == "test@example.com"
         assert result["action_needed"] is None
+        _assert_server_identity(result)
 
     @pytest.mark.asyncio
     async def test_no_credential(self):
@@ -50,6 +59,7 @@ class TestTpAuthStatus:
         assert result["valid"] is False
         assert result["athlete_id"] is None
         assert "tp-mcp auth" in result["action_needed"]
+        _assert_server_identity(result)
 
     @pytest.mark.asyncio
     async def test_expired_auth(self):
@@ -70,3 +80,4 @@ class TestTpAuthStatus:
 
         assert result["valid"] is False
         assert "expired" in result["action_needed"].lower()
+        _assert_server_identity(result)
