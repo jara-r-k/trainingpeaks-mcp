@@ -99,12 +99,12 @@ Ask your AI assistant things like:
 The server lists and runs these only on a machine where you turned them on:
 
 ```bash
-tp-mcp writes on      # then restart the server
+tp-mcp writes on      # asks you to confirm; then restart the server
 tp-mcp writes off     # stops writes at once, also on a running server
 tp-mcp writes         # shows the current setting
 ```
 
-The switch is stored on that machine, so it stays off everywhere else. While it is on, any AI assistant connected there can create, change and delete items on every calendar the account can edit, including each athlete a coach has. `tp_auth_status` reports `write_tools` as `on` or `off`. Python code that imports `tp_mcp.tools` can call these functions whatever the switch says.
+Run `tp-mcp auth` first. `tp-mcp writes on` needs a person at a terminal, so an assistant that can run commands is not able to simply turn it on. The switch is stored on that machine, so it stays off everywhere else, and it goes off when you switch accounts or run `tp-mcp auth-clear`. While it is on, any AI assistant connected there can create, change and delete items on every calendar the account can edit, including each athlete a coach has. On a coach account every calendar write must name its athlete. `tp_auth_status` reports `write_tools` as `on` or `off`. Python code that imports `tp_mcp.tools` can call these functions whatever the switch says.
 
 | Tool | Description |
 |------|-------------|

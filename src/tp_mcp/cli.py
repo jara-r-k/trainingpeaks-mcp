@@ -4,10 +4,12 @@ import getpass
 import sys
 
 from tp_mcp.auth import (
+    AccountPinError,
     AuthStatus,
     clear_credential,
     clear_pinned_person_id,
     get_credential,
+    get_pinned_person_id,
     get_storage_backend,
     is_keyring_available,
     pin_person_id,
@@ -31,6 +33,14 @@ def _remember_account(person_id: int | None) -> int:
         return 1
     print("This account is remembered: a refresh will not switch to another one.")
     return 0
+
+
+def _is_other_account(person_id: int) -> bool:
+    """Whether ``person_id`` is not the remembered login. A damaged record counts as another one."""
+    try:
+        return get_pinned_person_id() != person_id
+    except AccountPinError:
+        return True
 
 
 def cmd_auth(from_browser: str | None = None) -> int:
@@ -124,7 +134,11 @@ def cmd_auth(from_browser: str | None = None) -> int:
 
     # Forget the old account first: a failure below must never leave the new login
     # beside the old account, which a later refresh would silently switch back to.
+    # Leave to write was given for the old account, so it ends with it.
     try:
+        switched_off = _is_other_account(result.person_id) and writes_enabled()
+        if switched_off:
+            set_writes(False)
         clear_pinned_person_id()
     except OSError as e:
         print(f"Error: could not replace the remembered account ({type(e).__name__}). Nothing was changed.")
@@ -136,6 +150,8 @@ def cmd_auth(from_browser: str | None = None) -> int:
         print(f"Error storing credential: {store_result.message}")
         return 1
 
+    if switched_off:
+        print("This is a different account, so the write tools are now OFF. Run 'tp-mcp writes on' to allow them.")
     if _remember_account(result.person_id) != 0:
         return 1
     print()
@@ -177,17 +193,43 @@ def cmd_auth_status() -> int:
 
 
 def cmd_auth_clear() -> int:
-    """Clear stored credentials.
+    """Clear stored credentials, and turn the write tools off with them.
 
     Returns:
-        Exit code (0 for success).
+        Exit code (0 for success, 1 for failure).
     """
+    try:
+        set_writes(False)
+    except OSError as e:
+        print(f"Error: could not turn the write tools off ({type(e).__name__}). Nothing was cleared.")
+        return 1
     result = clear_credential()
     if result.success:
         print("Credentials cleared.")
     else:
         print(f"Note: {result.message}")
     return 0
+
+
+def _confirm_writes_on() -> bool:
+    """Ask the person at the terminal, so an assistant running commands cannot do it for them."""
+    if get_storage_backend() != "environment":
+        try:
+            remembered = get_pinned_person_id() is not None
+        except AccountPinError:
+            remembered = False
+        if not remembered:
+            print("Run 'tp-mcp auth' first, so the write tools are tied to one account.")
+            return False
+    if not sys.stdin.isatty():
+        print("Run this yourself in a terminal: it asks you to confirm. Nothing was changed.")
+        return False
+    print("An AI assistant connected here will be able to create, change and delete items on TrainingPeaks,")
+    print("on the calendar of every athlete this account coaches.")
+    if input('Type "on" to confirm: ').strip().lower() != "on":
+        print("Nothing was changed.")
+        return False
+    return True
 
 
 def cmd_writes(action: str = "status") -> int:
@@ -202,6 +244,8 @@ def cmd_writes(action: str = "status") -> int:
     if action not in ("on", "off", "status"):
         print("Usage: tp-mcp writes [on|off|status]")
         return 1
+    if action == "on" and not _confirm_writes_on():
+        return 1
     if action != "status":
         try:
             set_writes(action == "on")
@@ -210,8 +254,6 @@ def cmd_writes(action: str = "status") -> int:
             return 1
     if writes_enabled():
         print("Write tools are ON for this machine.")
-        print("An AI assistant connected here can create, change and delete items on TrainingPeaks,")
-        print("on the calendar of every athlete this account coaches.")
     else:
         print("Write tools are OFF for this machine. The MCP server only reads.")
     if action == "on":

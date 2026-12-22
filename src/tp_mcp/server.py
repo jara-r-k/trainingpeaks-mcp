@@ -14,6 +14,7 @@ from mcp.types import (
 )
 
 from tp_mcp.auth import get_credential, validate_auth
+from tp_mcp.client import TPClient
 from tp_mcp.client.context import athlete_override
 from tp_mcp.sanitiser import sanitise_result
 from tp_mcp.tools import (
@@ -200,7 +201,7 @@ TOOLS = [
     # --- Auth & Profile ---
     Tool(
         name="tp_auth_status",
-        description="Check auth status. Use only when other tools return auth errors.",
+        description="Check auth status, and whether write tools are on for this machine.",
         inputSchema={"type": "object", "properties": {}, "required": []},
     ),
     Tool(
@@ -1241,13 +1242,21 @@ _ATHLETE_PARAM = {
 
 for _tool in TOOLS:
     if _tool.name not in _ATHLETE_EXEMPT_TOOLS:
-        _tool.inputSchema["properties"]["athlete"] = _ATHLETE_PARAM
+        _tool.inputSchema["properties"]["athlete"] = _ATHLETE_PARAM if _tool.name in READ_TOOLS else {
+            "type": "string",
+            "description": "Target athlete name or ID. Required on a coach account, whoever the write is for.",
+        }
 
 
 WRITE_TOOLS = frozenset(tool.name for tool in TOOLS) - READ_TOOLS - GUARDED_ONLY_TOOLS
 
-# Set once by run_server_async, so turning the switch on never changes a running server.
-_writes_on_at_start = False
+# Writes to the account's own library, which belong to no athlete.
+_ACCOUNT_WRITE_TOOLS = frozenset(
+    {"tp_create_library", "tp_create_library_item", "tp_delete_library", "tp_update_library_item"}
+)
+
+# Set by run_server_async only, so turning the switch on never changes a running server.
+_writes_on = False
 
 
 def available_tools() -> frozenset[str]:
@@ -1256,9 +1265,42 @@ def available_tools() -> frozenset[str]:
     Write tools need the machine's switch on when the server started and still on now:
     turning it off stops writes at once, and turning it on takes a restart.
     """
-    if _writes_on_at_start and writes_enabled():
-        return READ_TOOLS | WRITE_TOOLS
-    return READ_TOOLS
+    global _writes_on
+    _writes_on = _writes_on and writes_enabled()
+    return READ_TOOLS | WRITE_TOOLS if _writes_on else READ_TOOLS
+
+
+async def _refuse_untargeted_write(name: str, athlete: str | None) -> dict[str, Any] | None:
+    """Refuse a coach's write that names no athlete.
+
+    Without a name the client falls back to the coach's own entry, then to a roster
+    athlete with the same surname, so the write could land on the wrong calendar.
+    """
+    if name not in WRITE_TOOLS or name in _ACCOUNT_WRITE_TOOLS or (athlete and str(athlete).strip()):
+        return None
+    async with TPClient() as client:
+        user = await client._get_user_data()
+    if not user:
+        return {
+            "isError": True,
+            "error_code": "AUTH_INVALID",
+            "message": "Could not confirm whose calendar this is, so nothing was changed. Check tp_auth_status.",
+        }
+    email = (user.get("email") or "").lower()
+    others = [
+        a for a in user.get("athletes") or []
+        if a.get("athleteId") != user.get("personId") and (not email or (a.get("email") or "").lower() != email)
+    ]
+    if not others:
+        return None
+    return {
+        "isError": True,
+        "error_code": "VALIDATION_ERROR",
+        "message": (
+            "This account coaches other athletes, so a write must name one: pass athlete=<name or ID>"
+            " (see tp_list_athletes). Nothing was changed."
+        ),
+    }
 
 
 @server.list_tools()
@@ -1839,7 +1881,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     try:
         handler = _TOOL_HANDLERS.get(name) if name in available_tools() else None
         if handler:
-            result = await handler(arguments)
+            result = await _refuse_untargeted_write(name, athlete_target) or await handler(arguments)
             if name == "tp_auth_status":
                 result = {**result, "write_tools": "on" if available_tools() != READ_TOOLS else "off"}
         else:
@@ -1883,9 +1925,9 @@ async def _validate_auth_on_startup() -> bool:
 
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
-    global _writes_on_at_start
-    _writes_on_at_start = writes_enabled()
-    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _writes_on_at_start else "off")
+    global _writes_on
+    _writes_on = writes_enabled()
+    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _writes_on else "off")
     await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 

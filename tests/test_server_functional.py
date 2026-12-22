@@ -263,7 +263,7 @@ class TestWriteSwitch:
     @staticmethod
     async def start(monkeypatch):
         """Run the server's start-up, without a transport."""
-        monkeypatch.setattr(server_module, "_writes_on_at_start", False)
+        monkeypatch.setattr(server_module, "_writes_on", False)
         with (
             patch.object(auth_status, "_read_git_sha"),
             patch.object(server_module, "_validate_auth_on_startup"),
@@ -317,6 +317,48 @@ class TestWriteSwitch:
         set_writes(False)
         assert await self.listed() == server_module.READ_TOOLS
         assert (await self.call("tp_create_workout"))["error_code"] == "UNKNOWN_TOOL"
+        assert (await self.call("tp_auth_status"))["write_tools"] == "off"
+        set_writes(True)  # back on takes a restart
+        assert await self.listed() == server_module.READ_TOOLS
+        await self.start(monkeypatch)
+        assert server_module.WRITE_TOOLS < await self.listed()
+
+    COACH = {
+        "personId": 9900010, "email": "coach@example.com", "lastName": "Example",
+        "athletes": [{"athleteId": 9900011, "email": "a@example.com", "lastName": "Example", "coachedBy": 9900010}],
+    }
+    SOLO = {"personId": 9900010, "email": "solo@example.com", "athletes": [
+        {"athleteId": 9900012, "email": "solo@example.com", "coachedBy": 9900099},
+    ]}
+
+    @pytest.mark.parametrize(
+        ("user", "athlete", "error"),
+        [
+            (COACH, None, "VALIDATION_ERROR"),
+            (COACH, " ", "VALIDATION_ERROR"),
+            (COACH, "9900011", None),
+            (SOLO, None, None),
+            ({"personId": 9900010, "athletes": []}, None, None),
+            (None, None, "AUTH_INVALID"),
+        ],
+    )
+    async def test_a_coachs_write_must_name_its_athlete(self, monkeypatch, user, athlete, error):
+        set_writes(True)
+        await self.start(monkeypatch)
+        monkeypatch.setattr(TPClient, "_get_user_data", AsyncMock(return_value=user))
+        for name in sorted(server_module.WRITE_TOOLS):
+            handler = AsyncMock(return_value={"success": True})
+            arguments = {} if athlete is None else {"athlete": athlete}
+            with patch.dict(server_module._TOOL_HANDLERS, {name: handler}):
+                result = _parse_result(await server_module.call_tool(name, arguments))
+            library = name in {
+                "tp_create_library", "tp_create_library_item", "tp_delete_library", "tp_update_library_item",
+            }
+            assert result.get("error_code") == (None if library else error), name
+            assert handler.await_count == (1 if library or error is None else 0), name
+
+    def test_the_server_starts_with_writes_off(self):
+        assert reload(server_module)._writes_on is False
 
 
 async def test_read_tools_only_send_reads_and_query_posts(monkeypatch, mock_credential, tmp_path):
