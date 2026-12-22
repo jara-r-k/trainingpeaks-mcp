@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from tp_mcp.auth import CredentialResult, get_credential
 from tp_mcp.client.context import (
     GuardViolationError,
     athlete_override,
@@ -50,6 +51,13 @@ def client(monkeypatch):
         AsyncMock(return_value=APIResponse(success=True)),
     )
     monkeypatch.setattr(client, "_throttle", AsyncMock())
+
+    # Never fall through to a real connection, even if the guard under test regresses.
+    async def no_network():
+        if client._client is None:
+            transport(client, lambda request: pytest.fail(f"unexpected send: {request.url}"))
+
+    monkeypatch.setattr(client, "_ensure_client", no_network)
     return client
 
 
@@ -505,3 +513,59 @@ async def test_direct_create_handler_runs_through_guard(client, tmp_path, monkey
         athlete_override.reset(token)
     assert result.get("workout_id") == 42, result
     assert records(journal)[-1]["raw_ids"] == [42]
+
+
+async def test_a_failed_journal_stops_the_whole_run(client, tmp_path, monkeypatch):
+    journal = tmp_path / "journal"
+    real_fsync = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("disk failure")))
+    with guard(journal):
+        with intent_scope("one"), pytest.raises(OSError, match="disk failure"):
+            await client.post(PATH, json=BODY)
+        monkeypatch.setattr(os, "fsync", real_fsync)  # the disk recovers; the run does not
+        with intent_scope("two"), pytest.raises(GuardViolationError, match="journal failed"):
+            await client.post(PATH, json=BODY)
+        with pytest.raises(GuardViolationError, match="journal failed"):
+            await client.get(PATH)
+
+
+async def test_a_short_journal_write_is_a_failure(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "write", lambda fd, data: len(data) - 1)
+    with guard(tmp_path / "journal"), intent_scope("one"), pytest.raises(OSError, match="Incomplete"):
+        await client.post(PATH, json=BODY)
+
+
+async def test_a_torn_last_journal_line_stops_the_run(client, tmp_path):
+    journal = tmp_path / "journal"
+    journal.write_text('{"event": "dispatched", "intent_id": "one", "method": "POST"}')
+    with guard(journal), intent_scope("one"), pytest.raises(GuardViolationError, match="Invalid execution journal"):
+        await client.post(PATH, json=BODY)
+
+
+async def test_guarded_put_needs_an_intent(client, tmp_path):
+    with (
+        guard(tmp_path / "journal", allowlist=[("PUT", PATH)]),
+        pytest.raises(GuardViolationError, match="intent"),
+    ):
+        await client.put(PATH, json=BODY)
+
+
+async def test_token_exchange_error_never_quotes_the_cookie(monkeypatch):
+    monkeypatch.setattr(TPClient, "_shared_token_cache", None)
+    monkeypatch.setattr("tp_mcp.client.http.get_credential", lambda: CredentialResult(True, "ok", cookie="synthetic"))
+    client = TPClient()
+    monkeypatch.setattr(client, "_throttle", AsyncMock())
+
+    def fail(request):
+        raise httpx.LocalProtocolError("Illegal header value b'Production_tpAuth=synthetic\\n'")
+
+    transport(client, fail)
+    async with client:
+        result = await client._exchange_cookie_for_token()
+    assert result.error_code is ErrorCode.NETWORK_ERROR
+    assert "synthetic" not in result.message
+
+
+def test_environment_cookie_is_stripped(monkeypatch):
+    monkeypatch.setenv("TP_AUTH_COOKIE", "synthetic\n")
+    assert get_credential().cookie == "synthetic"

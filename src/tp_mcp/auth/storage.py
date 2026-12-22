@@ -72,7 +72,7 @@ def get_credential() -> CredentialResult:
         CredentialResult with cookie if found.
     """
     # Check environment variable first (CI/testing override)
-    env_cookie = os.environ.get(ENV_VAR_NAME)
+    env_cookie = (os.environ.get(ENV_VAR_NAME) or "").strip()
     if env_cookie:
         return CredentialResult(
             success=True,

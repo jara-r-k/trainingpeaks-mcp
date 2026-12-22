@@ -1,10 +1,8 @@
-"""Create sends a TP-captured card unchanged: a native structure without
+"""Create sends a card copied from TP unchanged: a native structure without
 primaryIntensityTargetOrRange, and a planned time that is not whole minutes.
 
-Fixture ``tp_captured_structure.json`` holds TrainingPeaks GET data with synthetic card ids: the native
-structure of a coach's card exactly as TP returned it, and the stored decimal hours of
-four cards whose planned time is derived from their structure (72.4, 81.25, 46.37 and
-47.62 minutes).
+Fixture ``native_structure.json`` is an invented session in TrainingPeaks' native shape,
+with invented decimal hours that are not whole minutes. It holds no captured data.
 """
 
 import json
@@ -16,10 +14,10 @@ import pytest
 from tp_mcp.client.http import APIResponse
 from tp_mcp.tools.workouts import tp_create_workout
 
-CAPTURED = json.loads(
-    (Path(__file__).parent / "tp_captured_structure.json").read_text()
+NATIVE = json.loads(
+    (Path(__file__).parent / "native_structure.json").read_text()
 )
-STRUCTURE = CAPTURED["structure"]
+STRUCTURE = NATIVE["structure"]
 
 
 async def create(**kwargs) -> tuple[dict, dict | None]:
@@ -40,7 +38,7 @@ async def create(**kwargs) -> tuple[dict, dict | None]:
     return result, body
 
 
-def test_captured_structure_lacks_the_key():
+def test_native_structure_lacks_the_key():
     assert "primaryIntensityTargetOrRange" not in STRUCTURE
     assert {
         "structure",
@@ -73,7 +71,7 @@ async def test_the_other_four_keys_stay_required(missing):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("card, hours", sorted(CAPTURED["totalTimePlanned"].items()))
+@pytest.mark.parametrize("card, hours", sorted(NATIVE["totalTimePlanned"].items()))
 async def test_fractional_minutes_send_tps_stored_hours(card, hours):
     minutes = hours * 60
     assert not float(minutes).is_integer(), card

@@ -320,6 +320,7 @@ async def test_add_from_library_exact_wire_body_and_created_true(tp, journal):
     }
     day_path = f"/plans/v1/plans/77/workouts/{DAY}/{DAY}"
     assert tp.sent() == [
+        ("GET", "/plans/v1/plans", None),
         ("GET", day_path, None),
         (
             "POST",
@@ -343,8 +344,8 @@ async def test_add_from_library_outcomes(tp, journal):
     tp.workouts, tp.write = [], creates_card(tp, save=False)
     r = await run(journal, tp_add_plan_workout_from_library, 77, 555, DAY, intent="two")
     assert r["created"] is None and r["workout_id"] == 3002
-    # A server error and nothing new on the day: not created.
-    tp.workouts, tp.write = [], creates_card(tp, status=500, save=False)
+    # Refused by TP and nothing new on the day: not created.
+    tp.workouts, tp.write = [], creates_card(tp, status=403, save=False)
     r = await run(
         journal, tp_add_plan_workout_from_library, 77, 555, DAY, intent="three"
     )
@@ -505,6 +506,62 @@ async def test_post_tools_never_retry_and_report_null(tp, journal, tool, args, f
     )
 
 
+@pytest.mark.parametrize("status", [202, 500, 502, 504])
+@pytest.mark.parametrize("tool,args", POST_TOOLS)
+async def test_an_unproven_failure_is_never_reported_as_not_created(tp, journal, tool, args, status):
+    # A gateway can answer 504 while TP is still saving, and the re-read is too early.
+    tp.plans = [] if tool is tp_create_training_plan else [PLAN]
+    tp.write = lambda request: httpx.Response(status)
+    r = await run(journal, tool, *args)
+    assert r["created"] is None and "do NOT re-send" in r["message"]
+    assert len(tp.sent("POST")) == 1
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 422, 429])
+@pytest.mark.parametrize("tool,args", POST_TOOLS)
+async def test_a_definite_refusal_is_not_created(tp, journal, tool, args, status):
+    tp.plans = [] if tool is tp_create_training_plan else [PLAN]
+    tp.write = lambda request: httpx.Response(status)
+    r = await run(journal, tool, *args)
+    assert r["created"] is False and "nothing was created" in r["message"]
+
+
+NOT_DRAFTS = [
+    {"title": "Kona 2027"},
+    {"title": f"{DRAFT} "},
+    {"title": None},
+    {"isPublic": True},
+    {"price": 49.0},
+]
+
+
+@pytest.mark.parametrize("change", NOT_DRAFTS)
+@pytest.mark.parametrize("tool,args", POST_TOOLS[1:])
+async def test_card_creates_refuse_plans_that_are_not_drafts(tp, journal, tool, args, change):
+    tp.plans = [{**PLAN, **change}]
+    r = await run(journal, tool, *args)
+    assert r["error_code"] == "VALIDATION_ERROR" and "nothing was created" in r["message"]
+    tp.plans = []
+    r = await run(journal, tool, *args, intent="two")
+    assert r["error_code"] == "NOT_FOUND"
+    tp.reads_fail = True
+    r = await run(journal, tool, *args, intent="three")
+    assert r["isError"] is True and "nothing was created" in r["message"]
+    assert tp.sent("POST") == []
+
+
+async def test_two_new_cards_that_both_match_are_not_adopted(tp, journal):
+    def write(request):
+        for wid in (3002, 3003):
+            tp.workouts.append({**SAME_CARD, "workoutId": wid})
+        return httpx.Response(200, json={})
+
+    tp.write = write
+    r = await run(journal, tp_create_plan_workout, 77, DAY, WORKOUT)
+    assert r["created"] is None and r["workout_id"] is None
+    assert "uniquely matched" in r["message"]
+
+
 # --- deletes -------------------------------------------------------------------------
 
 
@@ -538,7 +595,7 @@ async def test_delete_plan_workout_false_and_null(tp, journal):
     r = await run(journal, tp_delete_plan_workout, 77, 3001)
     assert r["deleted"] is False and r["success"] is False
 
-    tp.write = deletes(tp, status=500, remove=False)
+    tp.write = deletes(tp, status=403, remove=False)
     r = await run(journal, tp_delete_plan_workout, 77, 3001, intent="two")
     assert r["isError"] is True and r["deleted"] is False
 
@@ -644,7 +701,7 @@ async def test_delete_training_plan_path_and_outcomes(tp, journal):
     assert r == {"success": True, "deleted": True, "plan_id": 77}
     assert tp.sent("DELETE") == [("DELETE", "/plans/v1/plans/77", None)]
 
-    tp.plans, tp.write = [PLAN], deletes(tp, status=500, remove=False)
+    tp.plans, tp.write = [PLAN], deletes(tp, status=403, remove=False)
     r = await run(journal, tp_delete_training_plan, 77, intent="two")
     assert r["isError"] is True and r["deleted"] is False
 
@@ -673,6 +730,23 @@ async def test_deletes_refuse_plans_without_a_draft_title(
         r["error_code"] == "VALIDATION_ERROR" and "nothing was deleted" in r["message"]
     )
     assert tp.sent("DELETE") == []
+
+
+@pytest.mark.parametrize("tool,args", DELETE_TOOLS)
+@pytest.mark.parametrize("change", [{"isPublic": True}, {"price": 49.0}])
+async def test_deletes_refuse_public_or_priced_plans(tp, journal, tool, args, change):
+    tp.plans, tp.workouts = [{**PLAN, **change}], [CARD]
+    r = await run(journal, tool, *args)
+    assert r["error_code"] == "VALIDATION_ERROR" and "nothing was deleted" in r["message"]
+    assert tp.sent("DELETE") == []
+
+
+@pytest.mark.parametrize("tool,args", DELETE_TOOLS)
+@pytest.mark.parametrize("status", [202, 500, 502, 504])
+async def test_deletes_with_an_unproven_failure_are_null(tp, journal, tool, args, status):
+    tp.workouts, tp.write = [CARD], deletes(tp, status=status, remove=False)
+    r = await run(journal, tool, *args)
+    assert r["deleted"] is None and "do NOT re-send, check first" in r["message"]
 
 
 async def test_deletes_refuse_unlisted_plans_and_missing_cards(tp, journal):

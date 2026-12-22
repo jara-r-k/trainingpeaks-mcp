@@ -79,7 +79,7 @@ def _validate_structured_workout(structured_workout: dict[str, Any]) -> str | No
     """Validate the minimum schema needed to round-trip TP native structures.
 
     ``primaryIntensityTargetOrRange`` is optional: TrainingPeaks itself stores and returns
-    native structures without it (2,696 of 17,098 captured plan structures, 2017 to 2026),
+    native structures without it,
     so a structure copied from TP is sent exactly as TP returned it.
     """
     required = {

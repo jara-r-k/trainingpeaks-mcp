@@ -138,7 +138,7 @@ class TestCreateLibrary:
         assert payload == {"libraryName": "Race Prep", "ownerId": 456}
         mock_instance._get_user_data.assert_awaited_once()
 
-    @pytest.mark.parametrize("user_data", [None, {}, {"personId": None}, {"personId": 0}])
+    @pytest.mark.parametrize("user_data", [None, {}, {"personId": None}, {"personId": 0}, {"personId": "456"}])
     @pytest.mark.asyncio
     async def test_create_refuses_without_person_id(self, user_data):
         with patch("tp_mcp.tools.library.TPClient") as mock_client:

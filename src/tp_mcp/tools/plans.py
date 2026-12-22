@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from tp_mcp.client import TPClient
 from tp_mcp.client.context import GuardViolationError, athlete_override, require_guard
+from tp_mcp.client.http import APIResponse, ErrorCode
 from tp_mcp.tools._validation import format_validation_error
 
 logger = logging.getLogger("tp-mcp")
@@ -326,8 +327,7 @@ async def tp_copy_plan_workout(
 
         # Stick check: uncached re-read, diffed against the snapshot. A POST that
         # errored or returned no id may still have created the workout.
-        # After a successful re-read without an id or POST error, created=False
-        # requires no added cards; new cards without a unique full match are ambiguous.
+        # A re-read that shows no unique new card proves nothing either way: unknown.
         after = await day_workouts()
         added = [w for w in (after or []) if w.get("workoutId") not in before_ids]
         ambiguous = False
@@ -342,13 +342,7 @@ async def tp_copy_plan_workout(
             # The request may have saved server-side before failing: unknown, check first.
             note = "unknown whether it was created; do NOT re-copy, check first"
             return {**post_error, "created": None, "message": f"{post_error.get('message')} ({note})"}
-        created: bool | None
-        if saved is not None:
-            created = True
-        elif after is None or new_id or ambiguous:
-            created = None  # The re-read cannot establish which card, if any, was created.
-        else:
-            created = False
+        created = True if saved is not None else None
         verified = saved is not None and bool(saved.get("isHidden")) == is_hidden
         result: dict[str, Any] = {
             "success": verified,
@@ -367,8 +361,6 @@ async def tp_copy_plan_workout(
             result["message"] = (
                 "Unknown whether it was created (not visible on re-read yet). Do NOT re-copy; check first."
             )
-        elif not created:
-            result["message"] = "Not found on the calendar after copying."
         elif not verified:
             result["message"] = "Created, but not with the requested visibility. Fix visibility; do NOT re-copy."
         return result
@@ -466,9 +458,13 @@ async def tp_apply_training_plan(plan_id: int | str, start_date: str) -> dict[st
 
 # The only plans these tools create or delete: the coach's weekly drafts and probes.
 _DRAFT_TITLE = re.compile(r"(?:2\.7 week \d{1,2} drafts|HC scratch probe \d{4}-\d{2}-\d{2})", re.ASCII)
-# A write that failed like this may have reached the server with no usable answer
-# (a 401, or a timeout), so an empty re-read cannot prove nothing was created.
-_MAYBE_SENT = ("AUTH_EXPIRED", "NETWORK_ERROR")
+# Only a definite refusal, with an empty re-read, proves nothing was written. After
+# anything else (a 401, a timeout, a 5xx from a gateway) the write may still land.
+_REFUSED = (ErrorCode.AUTH_INVALID, ErrorCode.NOT_FOUND, ErrorCode.RATE_LIMITED, ErrorCode.FORBIDDEN_ENDPOINT)
+
+
+def _definitely_refused(resp: APIResponse) -> bool:
+    return resp.is_error and (resp.error_code in _REFUSED or resp.status_code in (400, 422))
 
 
 def _is_draft_title(title: object) -> bool:
@@ -521,7 +517,7 @@ async def tp_create_training_plan(title: str) -> dict[str, Any]:
     that already exists. Sends ``{"title", "isDynamic": false}`` only: no folder, no
     Product API. Lists the plans before and after the single POST: ``created`` is True
     when exactly one plan with the title now exists and it is the POST's id (or the
-    only new one), False only when the POST failed and no such plan exists, else None.
+    only new one), False only when TP refused the POST and no such plan exists, else None.
     """
     if not _is_draft_title(title):
         return _err("VALIDATION_ERROR", "Title must be '2.7 week N drafts' or 'HC scratch probe YYYY-MM-DD'.")
@@ -548,7 +544,7 @@ async def tp_create_training_plan(title: str) -> dict[str, Any]:
         created: bool | None
         if saved is not None:
             created = True
-        elif after is not None and not same and post_error and post_error["error_code"] not in _MAYBE_SENT:
+        elif after is not None and not same and _definitely_refused(resp):
             created = False
         else:
             created = None
@@ -559,10 +555,15 @@ async def tp_create_training_plan(title: str) -> dict[str, Any]:
 async def _write_plan_day(
     client: TPClient, plan_id: int, day: date_type, endpoint: str, body: dict[str, Any], match: Any,
 ) -> dict[str, Any]:
-    """POST once between two uncached reads of the plan day, diffed as tp_copy_plan_workout
-    diffs an athlete day. ``match`` picks the new card when the POST returns no id; with
-    None, no card is adopted without an id. False only when the POST failed and nothing
+    """Check the plan is a draft, then POST once between two uncached reads of the plan day,
+    diffed as tp_copy_plan_workout diffs an athlete day. ``match`` picks the new card when the POST returns no id; with
+    None, no card is adopted without an id. False only when TP refused the POST and nothing
     new is on the day."""
+    plans = await _list_plans(client)
+    if plans is None:
+        return _err("API_ERROR", "Could not list plans; nothing was created.")
+    if refused := _not_draft(plans, plan_id, "nothing was created"):
+        return refused
     day_endpoint = f"/plans/v1/plans/{plan_id}/workouts/{day.isoformat()}/{day.isoformat()}"
 
     async def day_workouts() -> list[dict[str, Any]] | None:
@@ -589,7 +590,7 @@ async def _write_plan_day(
     created: bool | None
     if saved is not None:
         created = True
-    elif after is not None and not added and post_error and post_error["error_code"] not in _MAYBE_SENT:
+    elif after is not None and not added and _definitely_refused(resp):
         created = False
     else:
         created = None
@@ -702,20 +703,20 @@ async def tp_create_plan_workout(
     return {**result, "title": body["title"]}
 
 
-def _not_draft(plans: list[dict[str, Any]], plan_id: int) -> dict[str, Any] | None:
-    """Refuse a delete unless the plan is listed with a draft or scratch title."""
+def _not_draft(plans: list[dict[str, Any]], plan_id: int, outcome: str) -> dict[str, Any] | None:
+    """Refuse a write unless the plan is listed, titled as a draft or scratch plan, and not public or priced."""
     plan = next((p for p in plans if p.get("planId") == plan_id), None)
     if plan is None:
-        return _err("NOT_FOUND", f"Plan {plan_id} is not in your plans; nothing was deleted.")
-    if not _is_draft_title(plan.get("title")):
-        return _err("VALIDATION_ERROR", f"Plan {plan_id} is not a draft or scratch plan; nothing was deleted.")
+        return _err("NOT_FOUND", f"Plan {plan_id} is not in your plans; {outcome}.")
+    if not _is_draft_title(plan.get("title")) or plan.get("isPublic") or plan.get("price"):
+        return _err("VALIDATION_ERROR", f"Plan {plan_id} is not a draft or scratch plan; {outcome}.")
     return None
 
 
 def _deleted_result(deleted: bool | None, resp: Any, fields: dict[str, Any]) -> dict[str, Any]:
     if resp.is_error and deleted is not True:
         error = _api_err(resp)
-        if error["error_code"] in _MAYBE_SENT:
+        if not _definitely_refused(resp):
             deleted = None  # The DELETE may still land: never report a retryable False.
         note = "still there" if deleted is False else "unknown whether it was deleted; do NOT re-send, check first"
         return {**error, "deleted": deleted, **fields, "message": f"{error.get('message')} ({note})"}
@@ -745,7 +746,7 @@ async def tp_delete_plan_workout(plan_id: int | str, workout_id: int | str) -> d
         plans = await _list_plans(client)
         if plans is None:
             return _err("API_ERROR", "Could not list plans; nothing was deleted.")
-        if refused := _not_draft(plans, v.plan_id):
+        if refused := _not_draft(plans, v.plan_id, "nothing was deleted"):
             return refused
         sd, before = await _fetch_plan_workouts(client, v.plan_id)
         if sd is None:
@@ -781,7 +782,7 @@ async def tp_delete_training_plan(plan_id: int | str) -> dict[str, Any]:
         plans = await _list_plans(client)
         if plans is None:
             return _err("API_ERROR", "Could not list plans; nothing was deleted.")
-        if refused := _not_draft(plans, v.plan_id):
+        if refused := _not_draft(plans, v.plan_id, "nothing was deleted"):
             return refused
         resp = await client.delete(f"/plans/v1/plans/{v.plan_id}")
         after = await _list_plans(client)

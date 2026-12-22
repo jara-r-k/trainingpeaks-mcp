@@ -99,6 +99,7 @@ class APIResponse:
     data: dict[str, Any] | list[Any] | None = None
     error_code: ErrorCode | None = None
     message: str = ""
+    status_code: int | None = None  # set when an unmapped status became API_ERROR
 
     @property
     def is_error(self) -> bool:
@@ -317,7 +318,8 @@ class TPClient:
             return APIResponse(
                 success=False,
                 error_code=ErrorCode.NETWORK_ERROR,
-                message=f"Network error during token exchange: {e}",
+                # The error text can quote the header, which holds the cookie.
+                message=f"Network error during token exchange: {type(e).__name__}",
             )
 
     async def _ensure_access_token(self) -> APIResponse:
@@ -520,6 +522,7 @@ class TPClient:
             success=False,
             error_code=ErrorCode.API_ERROR,
             message=f"API error: {response.status_code}",
+            status_code=response.status_code,
         )
 
     def _resolve_ttl(self, endpoint: str) -> float | None:
