@@ -15,6 +15,7 @@ from tp_mcp.auth import (
     validate_auth_sync,
 )
 from tp_mcp.auth.browser import extract_tp_cookie
+from tp_mcp.write_switch import set_writes, writes_enabled
 
 
 def _remember_account(person_id: int | None) -> int:
@@ -189,6 +190,37 @@ def cmd_auth_clear() -> int:
     return 0
 
 
+def cmd_writes(action: str = "status") -> int:
+    """Show or change whether the MCP server offers write tools on this machine.
+
+    Args:
+        action: "on", "off" or "status".
+
+    Returns:
+        Exit code (0 for success, 1 for failure).
+    """
+    if action not in ("on", "off", "status"):
+        print("Usage: tp-mcp writes [on|off|status]")
+        return 1
+    if action != "status":
+        try:
+            set_writes(action == "on")
+        except OSError as e:
+            print(f"Error: could not change the switch ({type(e).__name__}).")
+            return 1
+    if writes_enabled():
+        print("Write tools are ON for this machine.")
+        print("An AI assistant connected here can create, change and delete items on TrainingPeaks,")
+        print("on the calendar of every athlete this account coaches.")
+    else:
+        print("Write tools are OFF for this machine. The MCP server only reads.")
+    if action == "on":
+        print("Restart any TrainingPeaks server that is already running to use them.")
+    elif action == "off":
+        print("Servers that were started with the switch on stop writing now.")
+    return 0
+
+
 def cmd_serve() -> int:
     """Start the MCP server.
 
@@ -244,6 +276,7 @@ def cmd_help() -> int:
     print("    --from-browser X    Extract cookie from browser (chrome, firefox, safari, edge, auto)")
     print("  auth-status           Check authentication status")
     print("  auth-clear            Clear stored cookie")
+    print("  writes [on|off]       Let the MCP server write to TrainingPeaks on this machine (off by default)")
     print("  config                Output Claude Desktop config snippet")
     print("  serve                 Start the MCP server")
     print("  help                  Show this help message")
@@ -279,6 +312,11 @@ def main() -> int:
                 print("Error: --from-browser requires a browser name (chrome, firefox, auto, etc.)")
                 return 1
         return cmd_auth(from_browser=from_browser)
+
+    if command == "writes":
+        if len(sys.argv) > 3:
+            return cmd_writes("invalid")
+        return cmd_writes(sys.argv[2].lower() if len(sys.argv) == 3 else "status")
 
     commands = {
         "auth-status": cmd_auth_status,

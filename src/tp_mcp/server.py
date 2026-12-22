@@ -92,6 +92,7 @@ from tp_mcp.tools import (
     tp_validate_structure,
 )
 from tp_mcp.tools.workouts import SPORT_TYPE_MAP
+from tp_mcp.write_switch import writes_enabled
 
 # Configure logging to stderr (stdout is used for MCP protocol)
 logging.basicConfig(
@@ -104,7 +105,7 @@ logger = logging.getLogger("tp-mcp")
 # Create the MCP server
 server = Server("trainingpeaks-mcp")
 
-# Only these tools are available over MCP. Write tools are library-only.
+# Always available over MCP. Other tools need the write switch (see available_tools).
 # Read tools leave TrainingPeaks state unchanged. They can send query POSTs for the fitness report and workout analysis.
 READ_TOOLS = frozenset(
     {
@@ -142,6 +143,18 @@ READ_TOOLS = frozenset(
         "tp_list_training_plans",
         "tp_refresh_auth",
         "tp_validate_structure",
+    }
+)
+
+# Never served over MCP, whatever the switch says: they refuse without an execution
+# guard, and an MCP call has none. Library callers use them.
+GUARDED_ONLY_TOOLS = frozenset(
+    {
+        "tp_add_plan_workout_from_library",
+        "tp_create_plan_workout",
+        "tp_create_training_plan",
+        "tp_delete_plan_workout",
+        "tp_delete_training_plan",
     }
 )
 
@@ -1231,10 +1244,28 @@ for _tool in TOOLS:
         _tool.inputSchema["properties"]["athlete"] = _ATHLETE_PARAM
 
 
+WRITE_TOOLS = frozenset(tool.name for tool in TOOLS) - READ_TOOLS - GUARDED_ONLY_TOOLS
+
+# Set once by run_server_async, so turning the switch on never changes a running server.
+_writes_on_at_start = False
+
+
+def available_tools() -> frozenset[str]:
+    """The tools this server lists and runs.
+
+    Write tools need the machine's switch on when the server started and still on now:
+    turning it off stops writes at once, and turning it on takes a restart.
+    """
+    if _writes_on_at_start and writes_enabled():
+        return READ_TOOLS | WRITE_TOOLS
+    return READ_TOOLS
+
+
 @server.list_tools()
 async def list_tools() -> list[Tool]:
     """List available tools."""
-    return [tool for tool in TOOLS if tool.name in READ_TOOLS]
+    names = available_tools()
+    return [tool for tool in TOOLS if tool.name in names]
 
 
 # ---------------------------------------------------------------------------
@@ -1806,9 +1837,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     athlete_target = arguments.pop("athlete", None)
     token = athlete_override.set(athlete_target)
     try:
-        handler = _TOOL_HANDLERS.get(name) if name in READ_TOOLS else None
+        handler = _TOOL_HANDLERS.get(name) if name in available_tools() else None
         if handler:
             result = await handler(arguments)
+            if name == "tp_auth_status":
+                result = {**result, "write_tools": "on" if available_tools() != READ_TOOLS else "off"}
         else:
             result = {
                 "isError": True,
@@ -1850,7 +1883,9 @@ async def _validate_auth_on_startup() -> bool:
 
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
-    logger.info("Starting TrainingPeaks MCP Server")
+    global _writes_on_at_start
+    _writes_on_at_start = writes_enabled()
+    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _writes_on_at_start else "off")
     await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 

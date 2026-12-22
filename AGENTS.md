@@ -6,7 +6,7 @@
 Canonical instructions for this project, for every agent and provider. `CLAUDE.md` only imports this file (`@AGENTS.md`) and adds Claude-Code-only notes.
 
 ## Purpose
-Python MCP server (v2.0.0) that lists and dispatches only read tools to AI assistants (Claude Code/Desktop) via stdio transport. Write functions are library-only. Read tools leave TrainingPeaks state unchanged; the fitness report and workout analysis tools use query POSTs. Operates entirely through TrainingPeaks' internal cookie-based API — no official API key. Cookie extracted from user's browser session is exchanged for a JWT token, which is used for all subsequent requests. Published open-source under MIT by JamsusMaximus.
+Python MCP server (v2.0.0) that serves read tools to AI assistants (Claude Code/Desktop) via stdio transport. Write tools are served only on a machine where the owner ran `tp-mcp writes on`; never turn that switch on yourself. Read tools leave TrainingPeaks state unchanged; the fitness report and workout analysis tools use query POSTs. Operates entirely through TrainingPeaks' internal cookie-based API — no official API key. Cookie extracted from user's browser session is exchanged for a JWT token, which is used for all subsequent requests. Published open-source under MIT by JamsusMaximus.
 
 ## Key Files
 
@@ -82,8 +82,9 @@ Moved here from `CLAUDE.md` on 2026-12-20, below the MANUAL marker so regenerati
 
 ```
 src/tp_mcp/
-├── server.py          # MCP server that lists and dispatches read tools only
-├── cli.py             # CLI entrypoint (tp-mcp serve|auth|auth-status|config)
+├── server.py          # MCP server: read tools, plus write tools behind the switch
+├── write_switch.py    # Per-machine switch for the write tools (off by default)
+├── cli.py             # CLI entrypoint (tp-mcp serve|auth|auth-status|writes|config)
 ├── auth/              # Cookie storage, token exchange, validation
 │   ├── browser.py     # browser-cookie3 extraction (hardcoded .trainingpeaks.com)
 │   ├── keyring.py     # System keyring storage
@@ -129,7 +130,7 @@ tp-mcp auth-status                # Check auth
 ## Success Criteria Patterns
 
 **New tool**: Create `tools/new_tool.py` with handler → add import to `tools/__init__.py` →
-register in `server.py` (a read tool also goes in `READ_TOOLS`; a write never does) → create `tests/test_tools/test_new_tool.py` → all tests pass.
+register in `server.py` (a read tool also goes in `READ_TOOLS`; every other tool is a write tool, behind the switch) → create `tests/test_tools/test_new_tool.py` → all tests pass.
 
 **Bug fix**: Reproduce with a failing test → fix → test passes → no other tests break.
 

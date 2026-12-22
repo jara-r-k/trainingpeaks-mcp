@@ -19,6 +19,7 @@ from tp_mcp.client.http import APIResponse, TPClient
 from tp_mcp.server import call_tool, list_tools
 from tp_mcp.tools import auth_status
 from tp_mcp.tools.workouts import tp_create_workout, tp_update_workout
+from tp_mcp.write_switch import set_writes
 
 
 async def test_startup_reads_sha_before_server_run():
@@ -179,6 +180,13 @@ class TestListTools:
             for name in write_tools
         )
 
+        guarded = {
+            "tp_add_plan_workout_from_library", "tp_create_plan_workout", "tp_create_training_plan",
+            "tp_delete_plan_workout", "tp_delete_training_plan",
+        }
+        assert server_module.GUARDED_ONLY_TOOLS == guarded
+        assert server_module.WRITE_TOOLS == write_tools - guarded
+
     @pytest.mark.asyncio
     async def test_create_workout_schema_includes_new_fields(self):
         """The tp_create_workout schema should advertise optional structured_workout support."""
@@ -247,6 +255,68 @@ class TestUnknownTool:
             "message": f"Unknown tool: {name}",
         }
         handler.assert_not_called()
+
+
+class TestWriteSwitch:
+    """Write tools: off by default, on only by this machine's switch."""
+
+    @staticmethod
+    async def start(monkeypatch):
+        """Run the server's start-up, without a transport."""
+        monkeypatch.setattr(server_module, "_writes_on_at_start", False)
+        with (
+            patch.object(auth_status, "_read_git_sha"),
+            patch.object(server_module, "_validate_auth_on_startup"),
+            patch.object(server_module, "stdio_server") as transport,
+            patch.object(server_module.server, "run", new_callable=AsyncMock),
+        ):
+            transport.return_value.__aenter__.return_value = (object(), object())
+            await server_module.run_server_async()
+
+    @staticmethod
+    async def call(name):
+        handler = AsyncMock(return_value={"success": True})
+        with patch.dict(server_module._TOOL_HANDLERS, {name: handler}):
+            result = _parse_result(await server_module.call_tool(name, {"athlete": "9900001"}))
+        assert handler.await_count == (0 if result.get("isError") else 1)
+        return result
+
+    @staticmethod
+    async def listed():
+        return {tool.name for tool in await server_module.list_tools()}
+
+    async def test_a_new_machine_serves_read_tools_only(self, monkeypatch):
+        await self.start(monkeypatch)
+        assert await self.listed() == server_module.READ_TOOLS
+        assert (await self.call("tp_delete_workout"))["error_code"] == "UNKNOWN_TOOL"
+        assert (await self.call("tp_auth_status"))["write_tools"] == "off"
+
+    async def test_the_switch_serves_every_write_tool_after_a_restart(self, monkeypatch):
+        set_writes(True)
+        await self.start(monkeypatch)
+        assert await self.listed() == server_module.READ_TOOLS | server_module.WRITE_TOOLS
+        for name in sorted(server_module.WRITE_TOOLS):
+            assert await self.call(name) == {"success": True}
+        assert (await self.call("tp_auth_status"))["write_tools"] == "on"
+
+    async def test_guarded_plan_tools_are_never_served(self, monkeypatch):
+        set_writes(True)
+        await self.start(monkeypatch)
+        for name in sorted(server_module.GUARDED_ONLY_TOOLS | {"tp_apply_training_plan"}):
+            assert (await self.call(name))["error_code"] == "UNKNOWN_TOOL"
+
+    async def test_turning_it_on_does_not_change_a_running_server(self, monkeypatch):
+        await self.start(monkeypatch)
+        set_writes(True)
+        assert await self.listed() == server_module.READ_TOOLS
+        assert (await self.call("tp_create_workout"))["error_code"] == "UNKNOWN_TOOL"
+
+    async def test_turning_it_off_stops_a_running_server(self, monkeypatch):
+        set_writes(True)
+        await self.start(monkeypatch)
+        set_writes(False)
+        assert await self.listed() == server_module.READ_TOOLS
+        assert (await self.call("tp_create_workout"))["error_code"] == "UNKNOWN_TOOL"
 
 
 async def test_read_tools_only_send_reads_and_query_posts(monkeypatch, mock_credential, tmp_path):
@@ -336,7 +406,7 @@ async def test_read_tools_only_send_reads_and_query_posts(monkeypatch, mock_cred
     for name in ("tp_auth_status", "tp_refresh_auth"):
         own = AsyncMock(return_value={"tool": name})
         monkeypatch.setattr(server_module, name, own)
-        assert _parse_result(await call_tool(name, {})) == {"tool": name}
+        assert _parse_result(await call_tool(name, {}))["tool"] == name
         own.assert_awaited_once()
 
 
