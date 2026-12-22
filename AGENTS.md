@@ -6,7 +6,7 @@
 Canonical instructions for this project, for every agent and provider. `CLAUDE.md` only imports this file (`@AGENTS.md`) and adds Claude-Code-only notes.
 
 ## Purpose
-Python MCP server (v2.0.0) exposing 52 TrainingPeaks tools to AI assistants (Claude Code/Desktop) via stdio transport. Operates entirely through TrainingPeaks' internal cookie-based API — no official API key. Cookie extracted from user's browser session is exchanged for a JWT token, which is used for all subsequent requests. Published open-source under MIT by JamsusMaximus.
+Python MCP server (v2.0.0) that lists and dispatches only read tools to AI assistants (Claude Code/Desktop) via stdio transport. Write functions are library-only. Read tools leave TrainingPeaks state unchanged; the fitness report and workout analysis tools use query POSTs. Operates entirely through TrainingPeaks' internal cookie-based API — no official API key. Cookie extracted from user's browser session is exchanged for a JWT token, which is used for all subsequent requests. Published open-source under MIT by JamsusMaximus.
 
 ## Key Files
 
@@ -67,8 +67,7 @@ ruff check src/                       # Linting
 Moved here from `CLAUDE.md` on 2026-12-20, below the MANUAL marker so regeneration keeps it. Where code or other documents cite `CLAUDE.md` (a section, or a rule or gotcha by number), they mean this file.
 
 > **Root principles**: See ~/projects/AGENTS.md §1–4 (Think Before Coding, Simplicity First,
-> Surgical Changes, Goal-Driven Execution). Apply them here — especially §3: with 52 tools
-> across 34 source files, touch only the file you need.
+> Surgical Changes, Goal-Driven Execution). Apply them here — especially §3: touch only the file you need.
 
 > **Wiki**: ~/projects/wiki/ — entity page at [[entities/trainingpeaks-mcp]].
 
@@ -83,7 +82,7 @@ Moved here from `CLAUDE.md` on 2026-12-20, below the MANUAL marker so regenerati
 
 ```
 src/tp_mcp/
-├── server.py          # MCP server — imports & registers all 52 tools
+├── server.py          # MCP server that lists and dispatches read tools only
 ├── cli.py             # CLI entrypoint (tp-mcp serve|auth|auth-status|config)
 ├── auth/              # Cookie storage, token exchange, validation
 │   ├── browser.py     # browser-cookie3 extraction (hardcoded .trainingpeaks.com)
@@ -96,7 +95,7 @@ src/tp_mcp/
 │   ├── models.py      # Selective Pydantic models (WorkoutSummary, etc.)
 │   ├── cache.py       # Response caching tiers
 │   └── context.py     # Athlete ID override context manager
-└── tools/             # One file per tool (52 files)
+└── tools/             # One file per tool
     ├── __init__.py    # Re-exports all tool handlers
     ├── _validation.py # Shared Pydantic input validation
     ├── workouts.py    # tp_get_workouts, tp_create_workout, etc.
@@ -130,7 +129,7 @@ tp-mcp auth-status                # Check auth
 ## Success Criteria Patterns
 
 **New tool**: Create `tools/new_tool.py` with handler → add import to `tools/__init__.py` →
-register in `server.py` → create `tests/test_tools/test_new_tool.py` → all tests pass.
+register in `server.py` (a read tool also goes in `READ_TOOLS`; a write never does) → create `tests/test_tools/test_new_tool.py` → all tests pass.
 
 **Bug fix**: Reproduce with a failing test → fix → test passes → no other tests break.
 

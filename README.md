@@ -4,7 +4,9 @@
   <img width="380" height="200" src="https://glama.ai/mcp/servers/@JamsusMaximus/TrainingPeaks-MCP/badge" alt="TrainingPeaks MCP server" />
 </a>
 
-Connect TrainingPeaks to Claude and other AI assistants via the Model Context Protocol (MCP). Query workouts, build structured intervals, manage your calendar, track fitness trends, and control your training through natural conversation.
+Connect TrainingPeaks to Claude and other AI assistants via the Model Context Protocol (MCP). Query workouts, plans, fitness trends, metrics and events through natural conversation.
+
+**The MCP server is read-only.** An AI assistant connected to it can read your training and changes nothing on TrainingPeaks. The functions that create, update, copy or delete are for Python callers that import `tp_mcp` as a library; the server neither lists nor runs them, and no setting turns them on.
 
 **No API approval required.** The official Training Peaks API is approval-gated, but this server uses secure cookie authentication that any user can set up in minutes. Your cookie is stored in your system keyring, never transmitted anywhere except to TrainingPeaks.
 
@@ -13,36 +15,23 @@ Connect TrainingPeaks to Claude and other AI assistants via the Model Context Pr
 ![Example conversation with Claude using TrainingPeaks MCP](docs/images/screenshot.png)
 
 Ask your AI assistant things like:
-- "Build me a 4x8min threshold session for Tuesday with warm-up and cool-down"
-- "Schedule my mobility session for April 14, 2026 at 16:45"
 - "Compare my FTP progression this year vs last year"
-- "Copy last week's long ride to this Saturday"
-- "Log my weight at 74.5kg and sleep at 7.5 hours"
 - "What's my weekly TSS so far? Am I on track for my ATP target?"
+- "Analyse Saturday's long ride: time in zones and laps"
 - "Show my race calendar and how many weeks until my A race"
-- "Set my FTP to 310 and update my power zones"
-- "Add a calendar note for next Monday: rest day, travel"
+- "How have my weight and sleep trended this month?"
+- "Check this interval structure and estimate its TSS"
 
-## Tools (62)
+## Tools (34, all read-only)
 
 ### Workouts
 | Tool | Description |
 |------|-------------|
 | `tp_get_workouts` | List workouts in a date range (max 90 days) |
 | `tp_get_workout` | Get full details for a single workout |
-| `tp_create_workout` | Create a workout with optional interval structure, auto-computed IF/TSS, and optional planned start time |
-| `tp_update_workout` | Update any field of an existing workout, including structured intervals and planned start time |
-| `tp_delete_workout` | Delete a workout |
-| `tp_copy_workout` | Copy a workout to a new date (preserves structure and planned fields) |
-| `tp_reorder_workouts` | Reorder workouts on a given day |
-| `tp_pair_workout` | Pair a completed workout with a planned workout (merges into one) |
-| `tp_unpair_workout` | Unpair a workout (splits into separate completed and planned workouts) |
 | `tp_validate_structure` | Validate interval structure without creating a workout |
 | `tp_get_workout_comments` | Get comments on a workout |
-| `tp_add_workout_comment` | Add a comment to a workout |
-| `tp_upload_workout_file` | Upload a FIT/TCX/GPX file to a workout |
 | `tp_download_workout_file` | Download a workout's device file |
-| `tp_delete_workout_file` | Delete an attached file from a workout |
 
 ### Analysis & Performance
 | Tool | Description |
@@ -58,16 +47,11 @@ Ask your AI assistant things like:
 | Tool | Description |
 |------|-------------|
 | `tp_get_athlete_settings` | Get FTP, thresholds, zones, profile |
-| `tp_update_ftp` | Update FTP and recalculate the default power zones |
-| `tp_update_hr_zones` | Update heart rate zones |
-| `tp_update_speed_zones` | Update run/swim pace zones |
-| `tp_update_nutrition` | Update daily planned calories |
 | `tp_get_pool_length_settings` | Get pool length options |
 
 ### Health Metrics
 | Tool | Description |
 |------|-------------|
-| `tp_log_metrics` | Log weight, HRV, sleep, steps, SpO2, pulse, RMR, injury |
 | `tp_get_metrics` | Get health metrics for a date range |
 | `tp_get_nutrition` | Get nutrition data for a date range |
 
@@ -75,9 +59,6 @@ Ask your AI assistant things like:
 | Tool | Description |
 |------|-------------|
 | `tp_get_equipment` | List bikes and shoes with distances |
-| `tp_create_equipment` | Add a bike or shoe |
-| `tp_update_equipment` | Update equipment details, retire |
-| `tp_delete_equipment` | Delete equipment |
 
 ### Events & Calendar
 | Tool | Description |
@@ -85,18 +66,10 @@ Ask your AI assistant things like:
 | `tp_get_focus_event` | Get A-priority focus event with goals |
 | `tp_get_next_event` | Get nearest future event |
 | `tp_get_events` | List events in a date range |
-| `tp_create_event` | Add a race/event with priority (A/B/C) and CTL target |
-| `tp_update_event` | Update event details |
-| `tp_delete_event` | Delete an event |
-| `tp_create_note` | Create a calendar note |
 | `tp_get_note` | Get a calendar note by ID |
-| `tp_update_note` | Update title, description, date or visibility of a note |
-| `tp_delete_note` | Delete a calendar note |
+| `tp_get_notes` | List calendar notes in a date range |
 | `tp_get_note_comments` | List all comments on a note |
-| `tp_add_note_comment` | Add a comment to a note |
 | `tp_get_availability` | List unavailable/limited periods |
-| `tp_create_availability` | Mark dates as unavailable or limited |
-| `tp_delete_availability` | Remove availability entry |
 
 ### Workout Library
 | Tool | Description |
@@ -104,11 +77,13 @@ Ask your AI assistant things like:
 | `tp_get_libraries` | List workout library folders |
 | `tp_get_library_items` | List templates in a library |
 | `tp_get_library_item` | Get full template details including structure |
-| `tp_create_library` | Create a library folder |
-| `tp_delete_library` | Delete a library folder |
-| `tp_create_library_item` | Save a workout template |
-| `tp_update_library_item` | Edit a template |
-| `tp_schedule_library_workout` | Schedule a template to a calendar date |
+
+### Training Plans
+| Tool | Description |
+|------|-------------|
+| `tp_list_training_plans` | List your training plans |
+| `tp_get_training_plan` | Get a training plan's details |
+| `tp_get_training_plan_workouts` | List the workouts in a training plan |
 
 ### Reference & Auth
 | Tool | Description |
@@ -118,6 +93,48 @@ Ask your AI assistant things like:
 | `tp_auth_status` | Check authentication status |
 | `tp_list_athletes` | List athletes (coach accounts) |
 | `tp_refresh_auth` | Re-authenticate from browser cookie |
+
+### Library-only write functions
+
+These are not MCP tools. Python code can import them from `tp_mcp.tools`; an AI assistant connected to the server cannot call them.
+
+| Function | Description |
+|------|-------------|
+| `tp_create_workout` | Create a workout with optional interval structure, auto-computed IF/TSS, and optional planned start time |
+| `tp_update_workout` | Update any field of an existing workout, including structured intervals and planned start time |
+| `tp_delete_workout` | Delete a workout |
+| `tp_copy_workout` | Copy a workout to a new date (preserves structure and planned fields) |
+| `tp_reorder_workouts` | Reorder workouts on a given day |
+| `tp_pair_workout` | Pair a completed workout with a planned workout (merges into one) |
+| `tp_unpair_workout` | Unpair a workout (splits into separate completed and planned workouts) |
+| `tp_add_workout_comment` | Add a comment to a workout |
+| `tp_upload_workout_file` | Upload a FIT/TCX/GPX file to a workout |
+| `tp_delete_workout_file` | Delete an attached file from a workout |
+| `tp_update_ftp` | Update FTP and recalculate the default power zones |
+| `tp_update_hr_zones` | Update heart rate zones |
+| `tp_update_speed_zones` | Update run/swim pace zones |
+| `tp_update_nutrition` | Update daily planned calories |
+| `tp_log_metrics` | Log weight, HRV, sleep, steps, SpO2, pulse, RMR, injury |
+| `tp_create_equipment` | Add a bike or shoe |
+| `tp_update_equipment` | Update equipment details, retire |
+| `tp_delete_equipment` | Delete equipment |
+| `tp_create_event` | Add a race/event with priority (A/B/C) and CTL target |
+| `tp_update_event` | Update event details |
+| `tp_delete_event` | Delete an event |
+| `tp_create_note` | Create a calendar note |
+| `tp_update_note` | Update title, description, date or visibility of a note |
+| `tp_delete_note` | Delete a calendar note |
+| `tp_add_note_comment` | Add a comment to a note |
+| `tp_create_availability` | Mark dates as unavailable or limited |
+| `tp_delete_availability` | Remove availability entry |
+| `tp_create_library` | Create a library folder |
+| `tp_delete_library` | Delete a library folder |
+| `tp_create_library_item` | Save a workout template |
+| `tp_update_library_item` | Edit a template |
+| `tp_schedule_library_workout` | Schedule a template to a calendar date |
+| `tp_copy_plan_workout` | Copy one plan workout to a named athlete's calendar, hidden by default |
+| `tp_apply_training_plan` | Copy a whole plan to a calendar, visible, one workout at a time |
+| `tp_create_training_plan`, `tp_add_plan_workout_from_library`, `tp_create_plan_workout`, `tp_delete_plan_workout`, `tp_delete_training_plan` | Work on draft plans only, inside a guarded execution (`tp_mcp.client.context`) |
 
 ---
 
@@ -200,9 +217,9 @@ Restart Claude Desktop. You're ready to go!
 
 ---
 
-## Structured Workouts
+## Structured Workouts (library callers)
 
-Create workouts with full interval structure. The server auto-computes duration, IF, and TSS from the structure:
+The create and update functions below are for Python callers; the MCP server does not offer them. `tp_create_workout` takes these fields and computes duration, IF and TSS from the structure:
 
 ```json
 {
@@ -223,7 +240,7 @@ Create workouts with full interval structure. The server auto-computes duration,
 }
 ```
 
-The LLM builds this JSON naturally from conversation - just say "build me 4x8min sweet spot with 2min rest".
+`tp_validate_structure`, which the MCP server does offer, checks the same `structure` format and estimates its TSS without creating anything.
 
 You can use the same simplified `structure` object with `tp_update_workout`:
 
@@ -298,7 +315,7 @@ Example with a planned start time:
 
 This server is designed with defence-in-depth. Your TrainingPeaks session cookie is sensitive - it grants access to your training data - so we treat it accordingly.
 
-> **Write access:** v2.0 adds full calendar management (create, update, delete workouts, events, notes, equipment, settings). All mutations go through Pydantic validation. The server cannot access billing or payment info.
+> **Read-only server:** only the tools listed above can be called over MCP, and none changes anything on TrainingPeaks. Three of them write on your own computer: `tp_download_workout_file` saves a file, never over an existing one (`FILE_ALREADY_EXISTS`); `tp_analyze_workout` saves the full analysis as JSON in your temporary folder, replacing an earlier one for the same workout; and `tp_refresh_auth` stores a fresh login for the same account. The server cannot access billing or payment info.
 
 ### Cookie Storage
 
@@ -354,6 +371,9 @@ This means:
 - You only need to authenticate once with `tp-mcp auth`
 - API calls use proper Bearer token auth, not cookies
 - If your session cookie expires (typically after several weeks), use `tp_refresh_auth` in Claude or run `tp-mcp auth` again
+- `tp-mcp auth` remembers which account you signed in with. A refresh refuses a browser that is logged in to any other account; to switch on purpose, run `tp-mcp auth` and restart the server
+
+**Upgrading from a version with write tools:** run `tp-mcp auth` once on each machine so the account is remembered (keeping the current login is enough), then restart every running server. A server started before the upgrade keeps offering the old write tools until it is restarted.
 
 ## Development
 

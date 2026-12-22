@@ -11,6 +11,15 @@ TEST_ATHLETE_ID = 123456
 TEST_EMAIL = "test@example.com"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_config_dir(tmp_path, monkeypatch):
+    """Keep every test away from the real config directory, which can hold a live login."""
+    from tp_mcp.auth import encrypted
+
+    monkeypatch.setattr(encrypted, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(encrypted, "CREDENTIALS_FILE", tmp_path / "config" / "credentials.enc")
+
+
 @pytest.fixture
 def mock_keyring():
     """Mock keyring for testing credential storage."""

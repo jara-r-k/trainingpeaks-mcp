@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tp_mcp.tools.workout_files import (
+    _save_workout_file,
     _validate_path,
+    _write_new_file,
     tp_download_workout_file,
     tp_upload_workout_file,
 )
@@ -263,6 +265,61 @@ class TestTpUploadWorkoutFilePathSecurity:
 
 class TestTpDownloadWorkoutFilePathSecurity:
     """Path-traversal rejection tests for tp_download_workout_file."""
+
+    @pytest.mark.parametrize("use_default", [False, True], ids=["explicit", "default"])
+    async def test_download_preserves_existing_file(self, tmp_path, monkeypatch, use_default):
+        dest = tmp_path / "activity.fit.gz"
+        # pytest's tmp_path is outside $HOME (a restricted prefix on macOS), so validation is stubbed as elsewhere here.
+        monkeypatch.setattr("tp_mcp.tools.workout_files._validate_path", lambda *a, **k: (dest, ""))
+        monkeypatch.setattr("tp_mcp.tools.workout_files.FILE_DATA_DIR", tmp_path)
+        downloaded = b"downloaded data"
+        response = MagicMock(
+            is_error=False,
+            content_disposition='attachment; filename="activity.fit.gz"',
+            content=downloaded,
+            content_type="text/csv",
+        )
+        with patch("tp_mcp.tools.workout_files.TPClient") as client_class:
+            client = client_class.return_value.__aenter__.return_value
+            client.ensure_athlete_id = AsyncMock(return_value=9900001)
+            client.get_raw = AsyncMock(return_value=response)
+            args = {"workout_id": "999", "file_id": "1", "output_path": None if use_default else str(dest)}
+            created = await tp_download_workout_file(**args)
+            assert not created.get("isError"), created
+            assert Path(created["saved_to"]) == dest.resolve()
+            assert dest.read_bytes() == downloaded
+
+            response.content = b"second download"
+            second = await tp_download_workout_file(**args)
+
+        assert dest.read_bytes() == downloaded
+        if use_default:
+            copy = tmp_path / "activity-1.fit.gz"
+            assert Path(second["saved_to"]) == copy.resolve()
+            assert copy.read_bytes() == response.content
+        else:
+            assert second["isError"] is True
+            assert second["error_code"] == "FILE_ALREADY_EXISTS"
+            assert "already exists" in second["message"]
+
+    def test_a_failed_download_leaves_no_partial_file(self, tmp_path):
+        target = tmp_path / "activity.fit"
+        with pytest.raises(TypeError):
+            _write_new_file(target, "not bytes")  # type: ignore[arg-type]
+        assert not target.exists()
+
+    @pytest.mark.parametrize(
+        ("name", "second"),
+        [
+            ("2026.01.02 Ride.fit", "2026.01.02 Ride-1.fit"),
+            ("activity.fit.gz", "activity-1.fit.gz"),
+            ("noending", "noending-1"),
+        ],
+    )
+    def test_a_repeat_download_is_numbered_before_its_ending(self, tmp_path, monkeypatch, name, second):
+        monkeypatch.setattr("tp_mcp.tools.workout_files.FILE_DATA_DIR", tmp_path)
+        assert Path(_save_workout_file("1", "2", name, b"a")).name == name
+        assert Path(_save_workout_file("1", "2", name, b"b")).name == second
 
     @pytest.mark.asyncio
     async def test_etc_output_path_rejected(self):

@@ -94,17 +94,8 @@ path. Logged here, not fixed:
   Dependabot and dependency-graph runs). Every merge so far was reviewed and tested locally
   instead. Find out why the workflow isn't firing (fork workflow enablement, or the file on
   `main` isn't the one GitHub sees) and get a green run on `main`.
-- [ ] **FIX-04 `tp_copy_plan_workout` is exposed on every connected session.** It's registered
-  in `server.py` unconditionally, so any Claude session with this MCP can call it. It has not been
-  run against a live calendar yet (unit-tested only; Jarasport's hide-probe row is NOT DONE), and
-  the only thing stopping live use before that probe is the Head Coach skill's procedural gate.
-  The tool's own guards hold (named athlete required, hidden by default, snapshot/diff stick
-  check, no retry, native `applyplan` hard-blocked in `http.py`). Decide whether to put it behind
-  an opt-in env flag until the hide probe passes.
-- [ ] **FIX-05 `tp_create_workout` now always sends `isHidden: false`.** Before #13 the field was
-  omitted when not given; now every create sends an explicit `false`. Probably harmless, but it
-  changes the payload for all callers. Send it only when `is_hidden` is set, to match
-  `tp_copy_workout`.
+- [x] **FIX-04** The MCP server lists and dispatches read tools only. Write functions, including `tp_copy_plan_workout`, are library-only.
+- [x] **FIX-05** `tp_create_workout` sends `isHidden` only when the caller sets `is_hidden`, matching `tp_copy_workout`.
 
 ## Recent Changes (2026-04-04)
 

@@ -4,13 +4,13 @@
 # tools
 
 ## Purpose
-One file per tool handler — 52 tools total. Each file contains one or more async handler functions that accept named arguments, call `TPClient`, and return a plain dict result. The `__init__.py` re-exports all handlers; `server.py` imports them and registers them in the `TOOLS` list and `_TOOL_HANDLERS` dispatch map.
+One file per tool handler. Each file contains one or more async handler functions that accept named arguments, call `TPClient`, and return a plain dict result. The `__init__.py` re-exports all handlers; `server.py` imports them and registers them in the `TOOLS` list and `_TOOL_HANDLERS` dispatch map.
 
 ## Key Files
 
 | File | Description |
 |------|-------------|
-| `__init__.py` | Barrel re-export of all 52 tool handlers |
+| `__init__.py` | Barrel re-export of the tool handlers |
 | `_validation.py` | Shared Pydantic input validation helpers used across multiple tools |
 | `workouts.py` | `tp_get_workouts`, `tp_create_workout`, `tp_update_workout`, `tp_delete_workout`, `tp_copy_workout`, `tp_reorder_workouts`, `tp_unpair_workout`, `tp_pair_workout`, `tp_get_workout`, `tp_get_workout_comments`, `tp_add_workout_comment`. Also defines `SPORT_TYPE_MAP` used by `server.py` for enum validation |
 | `analyze.py` | `tp_analyze_workout` — fetches time-series data, computes zones/laps/metrics, saves full JSON to disk |

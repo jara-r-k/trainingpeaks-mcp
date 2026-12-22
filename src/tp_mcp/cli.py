@@ -6,13 +6,30 @@ import sys
 from tp_mcp.auth import (
     AuthStatus,
     clear_credential,
+    clear_pinned_person_id,
     get_credential,
     get_storage_backend,
     is_keyring_available,
+    pin_person_id,
     store_credential,
     validate_auth_sync,
 )
 from tp_mcp.auth.browser import extract_tp_cookie
+
+
+def _remember_account(person_id: int | None) -> int:
+    """Remember the validated login, so a refresh cannot switch to another one."""
+    if person_id is None:
+        print("Could not confirm which account this is, so it was not remembered. Please try again.")
+        return 1
+    try:
+        pin_person_id(person_id)
+    except OSError as e:
+        print(f"Error: the login works, but the account could not be remembered ({type(e).__name__}).")
+        print("Run 'tp-mcp auth' again once the config folder is writable.")
+        return 1
+    print("This account is remembered: a refresh will not switch to another one.")
+    return 0
 
 
 def cmd_auth(from_browser: str | None = None) -> int:
@@ -47,7 +64,10 @@ def cmd_auth(from_browser: str | None = None) -> int:
             if not from_browser:
                 response = input("Re-authenticate? [y/N]: ").strip().lower()
                 if response != "y":
-                    return 0
+                    if get_storage_backend() == "environment":
+                        print("This login comes from TP_AUTH_COOKIE, so there is no stored account to remember.")
+                        return 0
+                    return _remember_account(result.person_id)
 
     # Get cookie from browser or manual input
     if from_browser:
@@ -97,18 +117,33 @@ def cmd_auth(from_browser: str | None = None) -> int:
             print("The cookie appears to be invalid. Check that you copied it correctly.")
         return 1
 
+    if result.person_id is None:
+        print("TrainingPeaks did not say which account this is, so nothing was changed. Please try again.")
+        return 1
+
+    # Forget the old account first: a failure below must never leave the new login
+    # beside the old account, which a later refresh would silently switch back to.
+    try:
+        clear_pinned_person_id()
+    except OSError as e:
+        print(f"Error: could not replace the remembered account ({type(e).__name__}). Nothing was changed.")
+        return 1
+
     # Store the credential
     store_result = store_credential(cookie)
     if not store_result.success:
         print(f"Error storing credential: {store_result.message}")
         return 1
 
+    if _remember_account(result.person_id) != 0:
+        return 1
     print()
     print("Authentication successful!")
     print(f"  Email: {result.email}")
     print(f"  Athlete ID: {result.athlete_id}")
     print()
     print("You can now use 'tp-mcp serve' to start the MCP server.")
+    print("Restart any TrainingPeaks server that is already running, so it uses this login.")
 
     return 0
 
