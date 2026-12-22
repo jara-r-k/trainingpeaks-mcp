@@ -85,6 +85,7 @@ class TestValidateAuth:
             assert result.is_valid is True
             assert result.status == AuthStatus.VALID
             assert result.athlete_id == 123
+            assert result.person_id == 789  # the login, not the roster entry
             assert result.email == "test@example.com"
 
     @pytest.mark.asyncio

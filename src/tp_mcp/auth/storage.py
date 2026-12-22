@@ -20,21 +20,47 @@ from tp_mcp.auth.keyring import store_credential as store_credential_keyring
 ENV_VAR_NAME = "TP_AUTH_COOKIE"
 
 
-def get_pinned_athlete_id() -> int | None:
-    """Read the account selected by auth or the first successful refresh."""
+_PIN_FILE = "account_person_id"
+
+
+class AccountPinError(RuntimeError):
+    """The remembered account exists but cannot be read, so no account can be trusted."""
+
+
+def get_pinned_person_id() -> int | None:
+    """Read the login remembered by auth or the first successful refresh.
+
+    Returns None only when none was ever remembered. A damaged or unreadable file
+    raises, because treating it as absent would let a refresh switch accounts.
+    """
     try:
-        value = (encrypted.CONFIG_DIR / "account_id").read_text(encoding="ascii").strip()
-        return int(value) if value.isdecimal() else None
-    except (OSError, ValueError):
+        value = (encrypted.CONFIG_DIR / _PIN_FILE).read_text(encoding="ascii").strip()
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as e:
+        raise AccountPinError("The remembered account could not be read.") from e
+    if not value.isdecimal():
+        raise AccountPinError("The remembered account file is damaged.")
+    return int(value)
 
 
-def pin_athlete_id(athlete_id: int) -> None:
-    """Remember the validated account across cookie expiry."""
+def pin_person_id(person_id: int) -> None:
+    """Remember which login is in use across cookie expiry, replacing the file whole.
+
+    The person id names the login itself. An athlete id does not: for a coach with no
+    athlete entry of their own it falls back to someone on the roster.
+    """
     encrypted._ensure_secure_directory()
-    path = encrypted.CONFIG_DIR / "account_id"
-    path.write_text(f"{athlete_id}\n", encoding="ascii")
-    encrypted._set_file_permissions(path)
+    path = encrypted.CONFIG_DIR / _PIN_FILE
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(f"{person_id}\n", encoding="ascii")
+    encrypted._set_file_permissions(temporary)
+    os.replace(temporary, path)
+
+
+def clear_pinned_person_id() -> None:
+    """Forget the remembered login."""
+    (encrypted.CONFIG_DIR / _PIN_FILE).unlink(missing_ok=True)
 
 
 def get_storage_backend() -> str:
@@ -43,7 +69,7 @@ def get_storage_backend() -> str:
     Returns:
         Name of the storage backend being used.
     """
-    if os.environ.get(ENV_VAR_NAME):
+    if (os.environ.get(ENV_VAR_NAME) or "").strip():
         return "environment"
     if is_keyring_available():
         return "keyring"
@@ -122,7 +148,7 @@ def clear_credential() -> CredentialResult:
 
     # Clear from encrypted file
     results.append(clear_credential_encrypted())
-    (encrypted.CONFIG_DIR / "account_id").unlink(missing_ok=True)
+    clear_pinned_person_id()
 
     # Return success if any succeeded
     if any(r.success for r in results):

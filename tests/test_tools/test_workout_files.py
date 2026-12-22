@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tp_mcp.tools.workout_files import (
+    _save_workout_file,
     _validate_path,
+    _write_new_file,
     tp_download_workout_file,
     tp_upload_workout_file,
 )
@@ -299,6 +301,25 @@ class TestTpDownloadWorkoutFilePathSecurity:
             assert second["isError"] is True
             assert second["error_code"] == "FILE_ALREADY_EXISTS"
             assert "already exists" in second["message"]
+
+    def test_a_failed_download_leaves_no_partial_file(self, tmp_path):
+        target = tmp_path / "activity.fit"
+        with pytest.raises(TypeError):
+            _write_new_file(target, "not bytes")  # type: ignore[arg-type]
+        assert not target.exists()
+
+    @pytest.mark.parametrize(
+        ("name", "second"),
+        [
+            ("2026.01.02 Ride.fit", "2026.01.02 Ride-1.fit"),
+            ("activity.fit.gz", "activity-1.fit.gz"),
+            ("noending", "noending-1"),
+        ],
+    )
+    def test_a_repeat_download_is_numbered_before_its_ending(self, tmp_path, monkeypatch, name, second):
+        monkeypatch.setattr("tp_mcp.tools.workout_files.FILE_DATA_DIR", tmp_path)
+        assert Path(_save_workout_file("1", "2", name, b"a")).name == name
+        assert Path(_save_workout_file("1", "2", name, b"b")).name == second
 
     @pytest.mark.asyncio
     async def test_etc_output_path_rejected(self):

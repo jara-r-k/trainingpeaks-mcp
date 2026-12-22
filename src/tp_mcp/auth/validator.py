@@ -29,6 +29,7 @@ class AuthResult:
     user_id: int | None = None
     email: str | None = None
     message: str = ""
+    person_id: int | None = None  # names the login itself, unlike athlete_id
 
     @property
     def is_valid(self) -> bool:
@@ -99,6 +100,7 @@ async def validate_auth(cookie: str) -> AuthResult:
                 email = None
                 athlete_id = None
                 user_id = None
+                person_id = None
 
                 if access_token:
                     try:
@@ -113,6 +115,8 @@ async def validate_auth(cookie: str) -> AuthResult:
                             user_data = user_resp.json().get("user", {})
                             email = user_data.get("email")
                             user_id = user_data.get("userId")
+                            if type(user_data.get("personId")) is int:
+                                person_id = user_data["personId"]
                             athlete_id = _resolve_self_athlete_id(user_data)
                     except httpx.RequestError:
                         pass  # User info is best-effort; auth is still valid
@@ -123,6 +127,7 @@ async def validate_auth(cookie: str) -> AuthResult:
                     user_id=user_id,
                     email=email,
                     message="Authentication valid",
+                    person_id=person_id,
                 )
             elif response.status_code == 401:
                 return AuthResult(

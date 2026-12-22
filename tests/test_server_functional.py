@@ -6,6 +6,7 @@ parsing, validation, and response formatting.
 """
 
 import json
+import re
 import threading
 from importlib import reload
 from unittest.mock import AsyncMock, patch
@@ -110,6 +111,13 @@ class TestListTools:
             for name in server_module.READ_TOOLS
         )
         assert "tp_apply_training_plan" not in names
+
+    @pytest.mark.asyncio
+    async def test_listed_tools_never_point_to_a_tool_that_is_not_listed(self):
+        hidden = {tool.name for tool in server_module.TOOLS} - server_module.READ_TOOLS
+        for tool in await list_tools():
+            words = set(re.findall(r"tp_\w+", (tool.description or "") + json.dumps(tool.inputSchema)))
+            assert not words & hidden, tool.name
 
     @pytest.mark.asyncio
     async def test_write_environment_variable_does_not_enable_writes(self, monkeypatch):
@@ -317,6 +325,19 @@ async def test_read_tools_only_send_reads_and_query_posts(monkeypatch, mock_cred
 
     assert all(method in {"GET", "POST"} for method, _ in requests), requests
     assert {path for method, path in requests if method == "POST"} == query_paths
+
+    # The three tools with local side effects: each name reaches its own function, and
+    # the only one that calls the API sends reads alone.
+    start = len(requests)
+    monkeypatch.setattr("tp_mcp.tools.workout_files.FILE_DATA_DIR", tmp_path)
+    download = await call_tool("tp_download_workout_file", {**workout, "file_id": "456"})
+    assert _parse_result(download)["message"] == "Workout file downloaded successfully."
+    assert requests[start:] and {method for method, _ in requests[start:]} == {"GET"}
+    for name in ("tp_auth_status", "tp_refresh_auth"):
+        own = AsyncMock(return_value={"tool": name})
+        monkeypatch.setattr(server_module, name, own)
+        assert _parse_result(await call_tool(name, {})) == {"tool": name}
+        own.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------

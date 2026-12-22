@@ -151,6 +151,17 @@ def _parse_content_disposition_filename(value: str | None) -> str | None:
     return Path(filename).name if filename else None
 
 
+def _write_new_file(path: Path, data: bytes) -> None:
+    """Create ``path`` with ``data``; never overwrite, and leave no partial file behind."""
+    output = path.open("xb")
+    try:
+        with output:
+            output.write(data)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
 def _save_workout_file(
     workout_id: str, file_id: str, filename: str, data: bytes
 ) -> str:
@@ -159,18 +170,17 @@ def _save_workout_file(
     fallback_name = f"workout_{workout_id}_file_{file_id}.fit.gz"
     safe_name = Path(filename).name if filename else fallback_name
     path = FILE_DATA_DIR / safe_name
-    extensions = "".join(path.suffixes)
+    # Keep a double ending such as .fit.gz together; other dots belong to the name.
+    extensions = "".join(path.suffixes[-2:]) if path.suffix.lower() == ".gz" else path.suffix
     stem = safe_name.removesuffix(extensions)
     index = 0
     while True:
         try:
-            output = path.open("xb")
+            _write_new_file(path, data)
         except FileExistsError:
             index += 1
             path = FILE_DATA_DIR / f"{stem}-{index}{extensions}"
             continue
-        with output:
-            output.write(data)
         return str(path.resolve())
 
 
@@ -396,8 +406,7 @@ async def tp_download_workout_file(
                 else:
                     file_out = safe_output
                 file_out.parent.mkdir(parents=True, exist_ok=True)
-                with file_out.open("xb") as output:
-                    output.write(content)
+                _write_new_file(file_out, content)
                 saved_to = str(file_out)
             else:
                 saved_to = _save_workout_file(

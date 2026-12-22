@@ -510,8 +510,7 @@ TOOLS = [
                 "structure": {
                     "type": "string",
                     "description": (
-                        "Structure JSON string to validate - same format"
-                        " as the structure field in tp_create_workout."
+                        "The structure to validate, as a JSON string. " + STRUCTURE_DESCRIPTION
                     ),
                 },
             },
