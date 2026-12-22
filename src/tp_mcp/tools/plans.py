@@ -720,11 +720,10 @@ def _deleted_result(deleted: bool | None, resp: Any, fields: dict[str, Any]) -> 
             deleted = None  # The DELETE may still land: never report a retryable False.
         note = "still there" if deleted is False else "unknown whether it was deleted; do NOT re-send, check first"
         return {**error, "deleted": deleted, **fields, "message": f"{error.get('message')} ({note})"}
-    result: dict[str, Any] = {"success": deleted is True, "deleted": deleted, **fields}
-    if deleted is None:
-        result["message"] = "Could not re-read to confirm the delete; do NOT re-send, check first."
-    elif not deleted:
-        result["message"] = "Still there after the delete."
+    # TP accepted the delete, so a card still listed may be a stale read: unknown, not False.
+    result: dict[str, Any] = {"success": deleted is True, "deleted": deleted or None, **fields}
+    if not deleted:
+        result["message"] = "The delete could not be confirmed on re-read; do NOT re-send, check first."
     return result
 
 
@@ -735,7 +734,7 @@ class _DeletePlanWorkoutInput(BaseModel):
 
 async def tp_delete_plan_workout(plan_id: int | str, workout_id: int | str) -> dict[str, Any]:
     """Delete ONE workout from a draft or scratch plan, then re-read the plan:
-    ``deleted`` is True (gone), False (still there) or None (unreadable)."""
+    ``deleted`` is True (gone), False (TP refused, still there) or None (unknown)."""
     try:
         v = _DeletePlanWorkoutInput(plan_id=plan_id, workout_id=workout_id)  # type: ignore[arg-type]
     except (ValidationError, ValueError) as e:
@@ -771,7 +770,7 @@ async def tp_delete_plan_workout(plan_id: int | str, workout_id: int | str) -> d
 
 async def tp_delete_training_plan(plan_id: int | str) -> dict[str, Any]:
     """Delete ONE draft or scratch plan, then re-list the plans: ``deleted`` is True
-    (gone), False (still listed) or None (unreadable)."""
+    (gone), False (TP refused, still listed) or None (unknown)."""
     try:
         v = _PlanIdInput(plan_id=plan_id)  # type: ignore[arg-type]
     except (ValidationError, ValueError) as e:
