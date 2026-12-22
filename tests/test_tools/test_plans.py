@@ -224,10 +224,10 @@ async def test_copy_plan_workout_missing_after_post(as_athlete):
     inst = _client_with(_card_router([], []), post=APIResponse(success=True, data={"workoutId": 999}))
     r = await _copy(inst, 163992, 12, "2026-10-07")
     assert r["created"] is None and r["verified"] is False and "Do NOT re-copy" in r["message"]
-    # No id and nothing new on the day: genuinely not created.
+    # No id and nothing new on the day: TP accepted the copy, so it may still appear.
     inst = _client_with(_card_router([], []), post=APIResponse(success=True, data={}))
     r = await _copy(inst, 163992, 12, "2026-10-07")
-    assert r["created"] is False
+    assert r["created"] is None and "Do NOT re-copy" in r["message"]
 
 
 @pytest.mark.asyncio
@@ -385,10 +385,10 @@ async def test_copy_plan_workout_no_id_different_structure_not_adopted(as_athlet
 
 
 @pytest.mark.asyncio
-async def test_copy_plan_workout_no_id_empty_after_is_not_created(as_athlete):
+async def test_copy_plan_workout_no_id_empty_after_is_unknown(as_athlete):
     inst = _client_with(_card_router([], []), post=APIResponse(success=True, data={}))
     r = await _copy(inst, 163992, 12, "2026-10-07")
-    assert r["created"] is False and r["verified"] is False and r["workout_id"] is None
+    assert r["created"] is None and r["verified"] is False and r["workout_id"] is None
 
 
 @pytest.mark.asyncio

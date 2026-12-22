@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 from typing import Any
 
 from pydantic import ValidationError
@@ -200,8 +201,17 @@ async def tp_create_library(name: str) -> dict[str, Any]:
                 "message": "Could not get athlete ID. Re-authenticate.",
             }
 
+        user_data = await client._get_user_data()
+        owner_id = user_data.get("personId") if isinstance(user_data, dict) else None
+        if type(owner_id) is not int or owner_id <= 0:
+            return {
+                "isError": True,
+                "error_code": "AUTH_INVALID",
+                "message": "Could not get owner personId. Re-authenticate.",
+            }
+
         endpoint = "/exerciselibrary/v1/libraries"
-        payload = {"name": name.strip()}
+        payload = {"libraryName": name.strip(), "ownerId": owner_id}
         response = await client.post(endpoint, json=payload)
 
         if response.is_error:
@@ -275,17 +285,21 @@ async def tp_create_library_item(
     tss: float | None = None,
     description: str | None = None,
     structure: dict[str, Any] | None = None,
+    distance_m: float | None = None,
+    coach_comments: str | None = None,
 ) -> dict[str, Any]:
     """Save a workout template to a library.
 
     Args:
         library_id: Library ID.
         name: Template name.
-        sport_family_id: Sport family ID.
+        sport_family_id: Legacy sport family ID (accepted but not sent).
         sport_type_id: Sport type ID.
         duration_hours: Optional duration in hours.
+        distance_m: Optional planned distance in metres.
         tss: Optional planned TSS.
         description: Optional description.
+        coach_comments: Optional coach comments, preserved verbatim.
         structure: Optional interval structure (nested object, NOT string).
 
     Returns:
@@ -308,6 +322,13 @@ async def tp_create_library_item(
             "message": "Template name must not be empty.",
         }
 
+    if distance_m is not None and (not math.isfinite(distance_m) or distance_m <= 0):
+        return {
+            "isError": True,
+            "error_code": "VALIDATION_ERROR",
+            "message": "Distance must be a finite value greater than 0 metres.",
+        }
+
     async with TPClient() as client:
         athlete_id = await client.ensure_athlete_id()
         if not athlete_id:
@@ -320,15 +341,18 @@ async def tp_create_library_item(
         payload: dict[str, Any] = {
             "exerciseLibraryId": lib_validated.workout_id,
             "itemName": name.strip(),
-            "workoutTypeFamilyId": sport_family_id,
-            "workoutTypeValueId": sport_type_id,
+            "workoutTypeId": sport_type_id,
         }
         if duration_hours is not None:
             payload["totalTimePlanned"] = duration_hours
+        if distance_m is not None:
+            payload["distancePlanned"] = distance_m
         if tss is not None:
             payload["tssPlanned"] = tss
         if description:
             payload["description"] = description
+        if coach_comments:
+            payload["coachComments"] = coach_comments
         if structure is not None:
             # Library items use nested object, NOT double-serialised string
             payload["structure"] = structure

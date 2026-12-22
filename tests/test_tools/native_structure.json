@@ -1,0 +1,161 @@
+{
+ "_doc": "An invented session in the shape of a TrainingPeaks native structure, without primaryIntensityTargetOrRange (TrainingPeaks stores and returns some structures without it). totalTimePlanned: invented decimal hours that are not whole minutes. No captured data.",
+ "structure": {
+  "polyline": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0.7
+   ],
+   [
+    0.4,
+    0.7
+   ],
+   [
+    0.4,
+    1
+   ],
+   [
+    0.55,
+    1
+   ],
+   [
+    0.55,
+    0.6
+   ],
+   [
+    0.6,
+    0.6
+   ],
+   [
+    0.6,
+    1
+   ],
+   [
+    0.75,
+    1
+   ],
+   [
+    0.75,
+    0.6
+   ],
+   [
+    0.8,
+    0.6
+   ],
+   [
+    0.8,
+    0.65
+   ],
+   [
+    1,
+    0.65
+   ],
+   [
+    1,
+    0
+   ]
+  ],
+  "primaryIntensityMetric": "percentOfThresholdHr",
+  "primaryLengthMetric": "duration",
+  "structure": [
+   {
+    "length": {
+     "unit": "repetition",
+     "value": 1
+    },
+    "steps": [
+     {
+      "intensityClass": "warmUp",
+      "length": {
+       "unit": "second",
+       "value": 600
+      },
+      "name": "Warm up",
+      "openDuration": false,
+      "targets": [
+       {
+        "maxValue": 70,
+        "minValue": 60
+       }
+      ]
+     }
+    ],
+    "type": "step"
+   },
+   {
+    "length": {
+     "unit": "repetition",
+     "value": 2
+    },
+    "steps": [
+     {
+      "intensityClass": "active",
+      "length": {
+       "unit": "meter",
+       "value": 1000,
+       "visualizationDistanceUnit": "meter"
+      },
+      "name": "Hard",
+      "openDuration": false,
+      "targets": [
+       {
+        "maxValue": 100,
+        "minValue": 90
+       }
+      ]
+     },
+     {
+      "intensityClass": "rest",
+      "length": {
+       "unit": "second",
+       "value": 90
+      },
+      "name": "Rest",
+      "openDuration": false,
+      "targets": [
+       {
+        "maxValue": 60,
+        "minValue": 50
+       }
+      ]
+     }
+    ],
+    "type": "repetition"
+   },
+   {
+    "length": {
+     "unit": "repetition",
+     "value": 1
+    },
+    "steps": [
+     {
+      "intensityClass": "coolDown",
+      "length": {
+       "unit": "second",
+       "value": 300
+      },
+      "name": "Cool Down",
+      "openDuration": false,
+      "targets": [
+       {
+        "maxValue": 65,
+        "minValue": 55
+       }
+      ]
+     }
+    ],
+    "type": "step"
+   }
+  ],
+  "visualizationDistanceUnit": "kilometer"
+ },
+ "totalTimePlanned": {
+  "3738 s": 1.0383333333333333,
+  "3015 s": 0.8375,
+  "2222 s": 0.6172222222222222
+ }
+}

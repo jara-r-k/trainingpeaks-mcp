@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from tp_mcp.client.http import APIResponse
+from tp_mcp.server import call_tool, list_tools
 from tp_mcp.tools.library import (
     tp_create_library,
     tp_create_library_item,
@@ -120,20 +121,37 @@ class TestGetLibraryItems:
 
 class TestCreateLibrary:
     @pytest.mark.asyncio
-    async def test_create_sends_name(self):
+    async def test_create_sends_library_name_and_person_id(self):
         response = APIResponse(success=True, data={"exerciseLibraryId": 3})
         with patch("tp_mcp.tools.library.TPClient") as mock_client:
             mock_instance = AsyncMock()
             mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance._get_user_data = AsyncMock(return_value={"personId": 456})
             mock_instance.post = AsyncMock(return_value=response)
             mock_client.return_value.__aenter__.return_value = mock_instance
 
-            result = await tp_create_library("Race Prep")
+            result = await tp_create_library("  Race Prep  ")
 
         assert result["success"] is True
         assert result["library_id"] == 3
         payload = mock_instance.post.call_args[1]["json"]
-        assert payload["name"] == "Race Prep"
+        assert payload == {"libraryName": "Race Prep", "ownerId": 456}
+        mock_instance._get_user_data.assert_awaited_once()
+
+    @pytest.mark.parametrize("user_data", [None, {}, {"personId": None}, {"personId": 0}, {"personId": "456"}])
+    @pytest.mark.asyncio
+    async def test_create_refuses_without_person_id(self, user_data):
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            mock_instance = AsyncMock()
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance._get_user_data = AsyncMock(return_value=user_data)
+            mock_client.return_value.__aenter__.return_value = mock_instance
+
+            result = await tp_create_library("Race Prep")
+
+        assert result["error_code"] == "AUTH_INVALID"
+        assert "personId" in result["message"]
+        mock_instance.post.assert_not_awaited()
 
 
 class TestDeleteLibrary:
@@ -152,6 +170,68 @@ class TestDeleteLibrary:
 
 
 class TestCreateLibraryItem:
+    @pytest.mark.parametrize(
+        "optional",
+        [
+            {},
+            {"coach_comments": None},
+            {"coach_comments": ""},
+            {"coach_comments": " \t\n"},
+            {"coach_comments": "  Keep café efforts controlled. 😀\nFinish easy.  "},
+        ],
+    )
+    async def test_create_coach_comments_exact_body(self, optional):
+        response = APIResponse(success=True, data={"exerciseLibraryItemId": 20})
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            client = AsyncMock()
+            client.ensure_athlete_id.return_value = 123
+            client.post.return_value = response
+            mock_client.return_value.__aenter__.return_value = client
+            result = await tp_create_library_item(
+                library_id="1", name="Synthetic swim", sport_family_id=1, sport_type_id=1, **optional
+            )
+
+        assert result["success"] is True
+        expected = {"exerciseLibraryId": 1, "itemName": "Synthetic swim", "workoutTypeId": 1}
+        if optional.get("coach_comments"):
+            expected["coachComments"] = optional["coach_comments"]
+        client.post.assert_awaited_once_with("/exerciselibrary/v1/libraries/1/items", json=expected)
+
+    async def test_create_coach_comments_schema_and_dispatch(self):
+        tool = next(tool for tool in await list_tools() if tool.name == "tp_create_library_item")
+        assert tool.inputSchema["properties"]["coach_comments"]["type"] == "string"
+        assert "coach_comments" not in tool.inputSchema["required"]
+        comments = "  Keep the last effort controlled.\nFinish easy.  "
+        with patch("tp_mcp.server.tp_create_library_item", new_callable=AsyncMock) as create_item:
+            create_item.return_value = {"success": True}
+            await call_tool(
+                "tp_create_library_item",
+                {
+                    "library_id": "1",
+                    "name": "Synthetic swim",
+                    "sport_family_id": 1,
+                    "sport_type_id": 1,
+                    "coach_comments": comments,
+                },
+            )
+        assert create_item.await_args.kwargs["coach_comments"] == comments
+
+    @pytest.mark.asyncio
+    async def test_create_includes_distance_planned(self):
+        response = APIResponse(success=True, data={"exerciseLibraryItemId": 20})
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            mock_instance = AsyncMock()
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.post = AsyncMock(return_value=response)
+            mock_client.return_value.__aenter__.return_value = mock_instance
+
+            result = await tp_create_library_item(
+                library_id="1", name="Swim", sport_family_id=1, sport_type_id=1, distance_m=1500.0
+            )
+
+        assert result["success"] is True
+        assert mock_instance.post.call_args[1]["json"]["distancePlanned"] == 1500.0
+
     @pytest.mark.asyncio
     async def test_create_with_structure_nested_object(self):
         """Library item structure should be nested object, not string."""
@@ -166,13 +246,75 @@ class TestCreateLibraryItem:
             result = await tp_create_library_item(
                 library_id="1", name="Tempo",
                 sport_family_id=2, sport_type_id=3,
-                structure=structure,
+                duration_hours=0.75, tss=50, description="Synthetic intervals", structure=structure,
             )
 
         assert result["success"] is True
         payload = mock_instance.post.call_args[1]["json"]
+        assert "distancePlanned" not in payload
         # Structure should be nested object, NOT JSON string
         assert isinstance(payload["structure"], dict)
+        assert payload == {
+            "exerciseLibraryId": 1,
+            "itemName": "Tempo",
+            "workoutTypeId": 3,
+            "totalTimePlanned": 0.75,
+            "tssPlanned": 50,
+            "description": "Synthetic intervals",
+            "structure": structure,
+        }
+
+    @pytest.mark.parametrize("distance_m", [0, -1])
+    @pytest.mark.asyncio
+    async def test_create_rejects_non_positive_distance(self, distance_m):
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            result = await tp_create_library_item(
+                library_id="1",
+                name="Swim",
+                sport_family_id=1,
+                sport_type_id=1,
+                distance_m=distance_m,
+            )
+
+        assert result["error_code"] == "VALIDATION_ERROR"
+        mock_client.assert_not_called()
+
+    @pytest.mark.parametrize("distance_m", [float("nan"), float("inf")])
+    @pytest.mark.asyncio
+    async def test_create_rejects_non_finite_distance(self, distance_m):
+        with patch("tp_mcp.tools.library.TPClient") as mock_client:
+            result = await tp_create_library_item(
+                library_id="1",
+                name="Swim",
+                sport_family_id=1,
+                sport_type_id=1,
+                distance_m=distance_m,
+            )
+
+        assert result["error_code"] == "VALIDATION_ERROR"
+        mock_client.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_create_schema_and_dispatch_include_distance_m(self):
+        tools = await list_tools()
+        tool = next(tool for tool in tools if tool.name == "tp_create_library_item")
+        assert tool.inputSchema["properties"]["distance_m"]["exclusiveMinimum"] == 0
+        assert "distance_m" not in tool.inputSchema["required"]
+
+        with patch("tp_mcp.server.tp_create_library_item", new_callable=AsyncMock) as create_item:
+            create_item.return_value = {"success": True}
+            await call_tool(
+                "tp_create_library_item",
+                {
+                    "library_id": "1",
+                    "name": "Swim",
+                    "sport_family_id": 1,
+                    "sport_type_id": 1,
+                    "distance_m": 1500.0,
+                },
+            )
+
+        assert create_item.await_args.kwargs["distance_m"] == 1500.0
 
 
 class TestScheduleLibraryWorkout:
