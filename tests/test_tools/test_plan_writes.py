@@ -593,7 +593,7 @@ async def test_delete_plan_workout_path_and_deleted_true(tp, journal):
 async def test_delete_plan_workout_false_and_null(tp, journal):
     tp.workouts, tp.write = [CARD], deletes(tp, remove=False)
     r = await run(journal, tp_delete_plan_workout, 77, 3001)
-    assert r["deleted"] is False and r["success"] is False
+    assert r["deleted"] is None and r["success"] is False and "check first" in r["message"]
 
     tp.write = deletes(tp, status=403, remove=False)
     r = await run(journal, tp_delete_plan_workout, 77, 3001, intent="two")

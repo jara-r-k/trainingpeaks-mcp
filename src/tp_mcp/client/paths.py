@@ -9,8 +9,10 @@ def normalise_path(endpoint: str) -> str | None:
     """Return a lowercase safety path, or None when it cannot be resolved safely.
 
     Start with httpx's wire spelling: it removes literal dot segments before a
-    server can decode escapes. Then decode up to five times and remove decoded
-    dot segments, path parameters and repeated slashes too. Query/fragment text is
+    server can decode escapes. Then decode up to five times and drop single dots, path
+    parameters and repeated slashes too. A ".." that only appears after decoding is
+    never resolved: servers disagree on what it removes, so the path is unsafe.
+    Query/fragment text is
     excluded before decoding, so encoded delimiters inside the path remain part of
     the path being checked.
     """
@@ -30,16 +32,14 @@ def normalise_path(endpoint: str) -> str | None:
 
     # A server may read a backslash as "/", ignore ";params" and collapse repeated slashes, so
     # compare the plainest spelling. Guarded paths must already be spelled this way.
-    parts: list[str] = [""]
+    parts = [""]
     for part in path.replace("\\", "/").split("/"):
         part = part.split(";", 1)[0]
         if part in ("", "."):
             continue
         if part == "..":
-            if len(parts) > 1:
-                parts.pop()
-        else:
-            parts.append(part)
+            return None
+        parts.append(part)
     if path.endswith("/"):
         parts.append("")
     return "/".join(parts).lower()
