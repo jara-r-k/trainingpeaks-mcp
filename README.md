@@ -132,6 +132,9 @@ These are not MCP tools. Python code can import them from `tp_mcp.tools`; an AI 
 | `tp_create_library_item` | Save a workout template |
 | `tp_update_library_item` | Edit a template |
 | `tp_schedule_library_workout` | Schedule a template to a calendar date |
+| `tp_copy_plan_workout` | Copy one plan workout to a named athlete's calendar, hidden by default |
+| `tp_apply_training_plan` | Copy a whole plan to a calendar, visible, one workout at a time |
+| `tp_create_training_plan`, `tp_add_plan_workout_from_library`, `tp_create_plan_workout`, `tp_delete_plan_workout`, `tp_delete_training_plan` | Work on draft plans only, inside a guarded execution (`tp_mcp.client.context`) |
 
 ---
 
@@ -312,7 +315,7 @@ Example with a planned start time:
 
 This server is designed with defence-in-depth. Your TrainingPeaks session cookie is sensitive - it grants access to your training data - so we treat it accordingly.
 
-> **Read-only server:** only the tools listed above can be called over MCP, and none changes anything on TrainingPeaks. Two of them write on your own computer: `tp_download_workout_file` saves a file, never over an existing one (`FILE_ALREADY_EXISTS`), and `tp_refresh_auth` stores a fresh login for the same account. The server cannot access billing or payment info.
+> **Read-only server:** only the tools listed above can be called over MCP, and none changes anything on TrainingPeaks. Three of them write on your own computer: `tp_download_workout_file` saves a file, never over an existing one (`FILE_ALREADY_EXISTS`); `tp_analyze_workout` saves the full analysis as JSON in your temporary folder, replacing an earlier one for the same workout; and `tp_refresh_auth` stores a fresh login for the same account. The server cannot access billing or payment info.
 
 ### Cookie Storage
 

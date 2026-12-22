@@ -118,7 +118,7 @@ def cmd_auth(from_browser: str | None = None) -> int:
         return 1
 
     if result.person_id is None:
-        print("Could not confirm which account this is. Please try again.")
+        print("TrainingPeaks did not say which account this is, so nothing was changed. Please try again.")
         return 1
 
     # Forget the old account first: a failure below must never leave the new login
