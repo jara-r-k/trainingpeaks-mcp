@@ -6,7 +6,7 @@
 
 Connect TrainingPeaks to Claude and other AI assistants via the Model Context Protocol (MCP). Query workouts, plans, fitness trends, metrics and events through natural conversation.
 
-**The MCP server is read-only.** An AI assistant connected to it can read your training and changes nothing on TrainingPeaks. The functions that create, update, copy or delete are for Python callers that import `tp_mcp` as a library; the server neither lists nor runs them, and no setting turns them on.
+**The MCP server is read-only until you say otherwise.** An AI assistant connected to it can read your training and changes nothing on TrainingPeaks. To let it write as well, turn the write tools on for that machine with `tp-mcp writes on` (see [Write tools](#write-tools-off-by-default)).
 
 **No API approval required.** The official Training Peaks API is approval-gated, but this server uses secure cookie authentication that any user can set up in minutes. Your cookie is stored in your system keyring, never transmitted anywhere except to TrainingPeaks.
 
@@ -22,7 +22,7 @@ Ask your AI assistant things like:
 - "How have my weight and sleep trended this month?"
 - "Check this interval structure and estimate its TSS"
 
-## Tools (34, all read-only)
+## Tools (34 read tools, always on)
 
 ### Workouts
 | Tool | Description |
@@ -94,11 +94,19 @@ Ask your AI assistant things like:
 | `tp_list_athletes` | List athletes (coach accounts) |
 | `tp_refresh_auth` | Re-authenticate from browser cookie |
 
-### Library-only write functions
+### Write tools (off by default)
 
-These are not MCP tools. Python code can import them from `tp_mcp.tools`; an AI assistant connected to the server cannot call them.
+The server lists and runs these only on a machine where you turned them on:
 
-| Function | Description |
+```bash
+tp-mcp writes on      # asks you to confirm; then restart the server
+tp-mcp writes off     # stops new writes at once, also on a running server
+tp-mcp writes         # shows the current setting
+```
+
+Run `tp-mcp auth` first. `tp-mcp writes on` needs a person at a terminal, so an assistant that can run commands is not able to simply turn it on. The switch is stored on that machine, so it stays off everywhere else, and it belongs to the account you turned it on for: it goes off when you switch accounts or run `tp-mcp auth-clear`, and it does not work with a `TP_AUTH_COOKIE` login. While it is on, any AI assistant connected there can create, change and delete items on every calendar the account can edit, including each athlete a coach has. On a coach account every calendar write must name its athlete. `tp_auth_status` reports `write_tools` as `on` or `off`. Python code that imports `tp_mcp.tools` can call these functions whatever the switch says.
+
+| Tool | Description |
 |------|-------------|
 | `tp_create_workout` | Create a workout with optional interval structure, auto-computed IF/TSS, and optional planned start time |
 | `tp_update_workout` | Update any field of an existing workout, including structured intervals and planned start time |
@@ -133,6 +141,11 @@ These are not MCP tools. Python code can import them from `tp_mcp.tools`; an AI 
 | `tp_update_library_item` | Edit a template |
 | `tp_schedule_library_workout` | Schedule a template to a calendar date |
 | `tp_copy_plan_workout` | Copy one plan workout to a named athlete's calendar, hidden by default |
+
+These functions are for Python callers only and are never MCP tools:
+
+| Function | Description |
+|------|-------------|
 | `tp_apply_training_plan` | Copy a whole plan to a calendar, visible, one workout at a time |
 | `tp_create_training_plan`, `tp_add_plan_workout_from_library`, `tp_create_plan_workout`, `tp_delete_plan_workout`, `tp_delete_training_plan` | Work on draft plans only, inside a guarded execution (`tp_mcp.client.context`) |
 
@@ -217,9 +230,9 @@ Restart Claude Desktop. You're ready to go!
 
 ---
 
-## Structured Workouts (library callers)
+## Structured Workouts
 
-The create and update functions below are for Python callers; the MCP server does not offer them. `tp_create_workout` takes these fields and computes duration, IF and TSS from the structure:
+The create and update tools below need the write tools [turned on](#write-tools-off-by-default). `tp_create_workout` takes these fields and computes duration, IF and TSS from the structure:
 
 ```json
 {
@@ -240,7 +253,7 @@ The create and update functions below are for Python callers; the MCP server doe
 }
 ```
 
-`tp_validate_structure`, which the MCP server does offer, checks the same `structure` format and estimates its TSS without creating anything.
+`tp_validate_structure`, which is always on, checks the same `structure` format and estimates its TSS without creating anything.
 
 You can use the same simplified `structure` object with `tp_update_workout`:
 
@@ -315,7 +328,7 @@ Example with a planned start time:
 
 This server is designed with defence-in-depth. Your TrainingPeaks session cookie is sensitive - it grants access to your training data - so we treat it accordingly.
 
-> **Read-only server:** only the tools listed above can be called over MCP, and none changes anything on TrainingPeaks. Three of them write on your own computer: `tp_download_workout_file` saves a file, never over an existing one (`FILE_ALREADY_EXISTS`); `tp_analyze_workout` saves the full analysis as JSON in your temporary folder, replacing an earlier one for the same workout; and `tp_refresh_auth` stores a fresh login for the same account. The server cannot access billing or payment info.
+> **Read-only by default:** unless you turn the write tools on for a machine, no tool changes anything on TrainingPeaks. Three read tools write on your own computer: `tp_download_workout_file` saves a file, never over an existing one (`FILE_ALREADY_EXISTS`); `tp_analyze_workout` saves the full analysis as JSON in your temporary folder, replacing an earlier one for the same workout; and `tp_refresh_auth` stores a fresh login for the same account. The server cannot access billing or payment info.
 
 ### Cookie Storage
 
@@ -373,7 +386,7 @@ This means:
 - If your session cookie expires (typically after several weeks), use `tp_refresh_auth` in Claude or run `tp-mcp auth` again
 - `tp-mcp auth` remembers which account you signed in with. A refresh refuses a browser that is logged in to any other account; to switch on purpose, run `tp-mcp auth` and restart the server
 
-**Upgrading from a version with write tools:** run `tp-mcp auth` once on each machine so the account is remembered (keeping the current login is enough), then restart every running server. A server started before the upgrade keeps offering the old write tools until it is restarted.
+**Upgrading from an older version:** the write tools are off until you run `tp-mcp writes on`. Also run `tp-mcp auth` once on each machine so the account is remembered (keeping the current login is enough), then restart every running server. A server started before the upgrade keeps offering the old write tools until it is restarted.
 
 ## Development
 

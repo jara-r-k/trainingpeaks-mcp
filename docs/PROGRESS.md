@@ -94,7 +94,7 @@ path. Logged here, not fixed:
   Dependabot and dependency-graph runs). Every merge so far was reviewed and tested locally
   instead. Find out why the workflow isn't firing (fork workflow enablement, or the file on
   `main` isn't the one GitHub sees) and get a green run on `main`.
-- [x] **FIX-04** The MCP server lists and dispatches read tools only. Write functions, including `tp_copy_plan_workout`, are library-only.
+- [x] **FIX-04** The MCP server lists and dispatches read tools only, unless `tp-mcp writes on` was run on that machine. Write tools, including `tp_copy_plan_workout`, stay off everywhere else.
 - [x] **FIX-05** `tp_create_workout` sends `isHidden` only when the caller sets `is_hidden`, matching `tp_copy_workout`.
 
 ## Recent Changes (2026-04-04)

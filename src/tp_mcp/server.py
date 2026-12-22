@@ -14,6 +14,7 @@ from mcp.types import (
 )
 
 from tp_mcp.auth import get_credential, validate_auth
+from tp_mcp.client import TPClient
 from tp_mcp.client.context import athlete_override
 from tp_mcp.sanitiser import sanitise_result
 from tp_mcp.tools import (
@@ -92,6 +93,7 @@ from tp_mcp.tools import (
     tp_validate_structure,
 )
 from tp_mcp.tools.workouts import SPORT_TYPE_MAP
+from tp_mcp.write_switch import switch_value
 
 # Configure logging to stderr (stdout is used for MCP protocol)
 logging.basicConfig(
@@ -104,7 +106,7 @@ logger = logging.getLogger("tp-mcp")
 # Create the MCP server
 server = Server("trainingpeaks-mcp")
 
-# Only these tools are available over MCP. Write tools are library-only.
+# Always available over MCP. Other tools need the write switch (see available_tools).
 # Read tools leave TrainingPeaks state unchanged. They can send query POSTs for the fitness report and workout analysis.
 READ_TOOLS = frozenset(
     {
@@ -142,6 +144,18 @@ READ_TOOLS = frozenset(
         "tp_list_training_plans",
         "tp_refresh_auth",
         "tp_validate_structure",
+    }
+)
+
+# Never served over MCP, whatever the switch says: they refuse without an execution
+# guard, and an MCP call has none. Library callers use them.
+GUARDED_ONLY_TOOLS = frozenset(
+    {
+        "tp_add_plan_workout_from_library",
+        "tp_create_plan_workout",
+        "tp_create_training_plan",
+        "tp_delete_plan_workout",
+        "tp_delete_training_plan",
     }
 )
 
@@ -187,7 +201,7 @@ TOOLS = [
     # --- Auth & Profile ---
     Tool(
         name="tp_auth_status",
-        description="Check auth status. Use only when other tools return auth errors.",
+        description="Check auth status, and whether write tools are on for this machine.",
         inputSchema={"type": "object", "properties": {}, "required": []},
     ),
     Tool(
@@ -1228,13 +1242,71 @@ _ATHLETE_PARAM = {
 
 for _tool in TOOLS:
     if _tool.name not in _ATHLETE_EXEMPT_TOOLS:
-        _tool.inputSchema["properties"]["athlete"] = _ATHLETE_PARAM
+        _tool.inputSchema["properties"]["athlete"] = _ATHLETE_PARAM if _tool.name in READ_TOOLS else {
+            "type": "string",
+            "description": "Target athlete name or ID. Required on a coach account, whoever the write is for.",
+        }
+
+
+WRITE_TOOLS = frozenset(tool.name for tool in TOOLS) - READ_TOOLS - GUARDED_ONLY_TOOLS
+
+# Writes to the account's own library, which belong to no athlete.
+_ACCOUNT_WRITE_TOOLS = frozenset(
+    {"tp_create_library", "tp_create_library_item", "tp_delete_library", "tp_update_library_item"}
+)
+
+# The switch as it stood when run_server_async started; None is off.
+_switch_at_start: str | None = None
+
+
+def available_tools() -> frozenset[str]:
+    """The tools this server lists and runs.
+
+    Write tools need the switch on now, and unchanged since the server started: turning it
+    off stops new writes at once, and turning it on, or back on, takes a restart.
+    """
+    writes_on = _switch_at_start is not None and switch_value() == _switch_at_start
+    return READ_TOOLS | WRITE_TOOLS if writes_on else READ_TOOLS
+
+
+async def _refuse_untargeted_write(name: str, athlete: str | None) -> dict[str, Any] | None:
+    """Refuse a coach's write that names no athlete.
+
+    Without a name the client falls back to the coach's own entry, then to a roster
+    athlete with the same surname, so the write could land on the wrong calendar.
+    """
+    if name not in WRITE_TOOLS or name in _ACCOUNT_WRITE_TOOLS or (athlete and str(athlete).strip()):
+        return None
+    async with TPClient() as client:
+        user = await client._get_user_data()
+    if not user:
+        return {
+            "isError": True,
+            "error_code": "AUTH_INVALID",
+            "message": "Could not confirm whose calendar this is, so nothing was changed. Check tp_auth_status.",
+        }
+    email = (user.get("email") or "").lower()
+    others = [
+        a for a in user.get("athletes") or []
+        if a.get("athleteId") != user.get("personId") and (not email or (a.get("email") or "").lower() != email)
+    ]
+    if not others:
+        return None
+    return {
+        "isError": True,
+        "error_code": "VALIDATION_ERROR",
+        "message": (
+            "This account coaches other athletes, so a write must name one: pass athlete=<name or ID>"
+            " (see tp_list_athletes). Nothing was changed."
+        ),
+    }
 
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
     """List available tools."""
-    return [tool for tool in TOOLS if tool.name in READ_TOOLS]
+    names = available_tools()
+    return [tool for tool in TOOLS if tool.name in names]
 
 
 # ---------------------------------------------------------------------------
@@ -1806,9 +1878,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     athlete_target = arguments.pop("athlete", None)
     token = athlete_override.set(athlete_target)
     try:
-        handler = _TOOL_HANDLERS.get(name) if name in READ_TOOLS else None
+        handler = _TOOL_HANDLERS.get(name) if name in available_tools() else None
         if handler:
-            result = await handler(arguments)
+            result = await _refuse_untargeted_write(name, athlete_target) or await handler(arguments)
+            if name == "tp_auth_status":
+                result = {**result, "write_tools": "on" if available_tools() != READ_TOOLS else "off"}
         else:
             result = {
                 "isError": True,
@@ -1850,7 +1924,9 @@ async def _validate_auth_on_startup() -> bool:
 
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
-    logger.info("Starting TrainingPeaks MCP Server")
+    global _switch_at_start
+    _switch_at_start = switch_value()
+    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _switch_at_start else "off")
     await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 
