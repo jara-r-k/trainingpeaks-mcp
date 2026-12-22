@@ -93,7 +93,7 @@ from tp_mcp.tools import (
     tp_validate_structure,
 )
 from tp_mcp.tools.workouts import SPORT_TYPE_MAP
-from tp_mcp.write_switch import writes_enabled
+from tp_mcp.write_switch import switch_value
 
 # Configure logging to stderr (stdout is used for MCP protocol)
 logging.basicConfig(
@@ -1255,19 +1255,18 @@ _ACCOUNT_WRITE_TOOLS = frozenset(
     {"tp_create_library", "tp_create_library_item", "tp_delete_library", "tp_update_library_item"}
 )
 
-# Set by run_server_async only, so turning the switch on never changes a running server.
-_writes_on = False
+# The switch as it stood when run_server_async started; None is off.
+_switch_at_start: str | None = None
 
 
 def available_tools() -> frozenset[str]:
     """The tools this server lists and runs.
 
-    Write tools need the machine's switch on when the server started and still on now:
-    turning it off stops writes at once, and turning it on takes a restart.
+    Write tools need the switch on now, and unchanged since the server started: turning it
+    off stops new writes at once, and turning it on, or back on, takes a restart.
     """
-    global _writes_on
-    _writes_on = _writes_on and writes_enabled()
-    return READ_TOOLS | WRITE_TOOLS if _writes_on else READ_TOOLS
+    writes_on = _switch_at_start is not None and switch_value() == _switch_at_start
+    return READ_TOOLS | WRITE_TOOLS if writes_on else READ_TOOLS
 
 
 async def _refuse_untargeted_write(name: str, athlete: str | None) -> dict[str, Any] | None:
@@ -1925,9 +1924,9 @@ async def _validate_auth_on_startup() -> bool:
 
 async def run_server_async() -> None:
     """Run the MCP server (async)."""
-    global _writes_on
-    _writes_on = writes_enabled()
-    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _writes_on else "off")
+    global _switch_at_start
+    _switch_at_start = switch_value()
+    logger.info("Starting TrainingPeaks MCP Server (write tools %s)", "on" if _switch_at_start else "off")
     await asyncio.to_thread(auth_status._read_git_sha)
     await _validate_auth_on_startup()
 

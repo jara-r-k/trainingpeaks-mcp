@@ -17,7 +17,7 @@ from tp_mcp.auth import (
     validate_auth_sync,
 )
 from tp_mcp.auth.browser import extract_tp_cookie
-from tp_mcp.write_switch import set_writes, writes_enabled
+from tp_mcp.write_switch import switch_value, turn_writes_off, turn_writes_on
 
 
 def _remember_account(person_id: int | None) -> int:
@@ -136,12 +136,12 @@ def cmd_auth(from_browser: str | None = None) -> int:
     # beside the old account, which a later refresh would silently switch back to.
     # Leave to write was given for the old account, so it ends with it.
     try:
-        switched_off = _is_other_account(result.person_id) and writes_enabled()
-        if switched_off:
-            set_writes(False)
+        switched_off = _is_other_account(result.person_id) and switch_value() is not None
+        if _is_other_account(result.person_id):
+            turn_writes_off()
         clear_pinned_person_id()
     except OSError as e:
-        print(f"Error: could not replace the remembered account ({type(e).__name__}). Nothing was changed.")
+        print(f"Error: could not replace the remembered account ({type(e).__name__}). The login was not changed.")
         return 1
 
     # Store the credential
@@ -199,7 +199,7 @@ def cmd_auth_clear() -> int:
         Exit code (0 for success, 1 for failure).
     """
     try:
-        set_writes(False)
+        turn_writes_off()
     except OSError as e:
         print(f"Error: could not turn the write tools off ({type(e).__name__}). Nothing was cleared.")
         return 1
@@ -213,20 +213,26 @@ def cmd_auth_clear() -> int:
 
 def _confirm_writes_on() -> bool:
     """Ask the person at the terminal, so an assistant running commands cannot do it for them."""
-    if get_storage_backend() != "environment":
-        try:
-            remembered = get_pinned_person_id() is not None
-        except AccountPinError:
-            remembered = False
-        if not remembered:
-            print("Run 'tp-mcp auth' first, so the write tools are tied to one account.")
-            return False
+    if get_storage_backend() == "environment":
+        print("The write tools need a login stored by 'tp-mcp auth'. Unset TP_AUTH_COOKIE first.")
+        return False
+    try:
+        remembered = get_pinned_person_id() is not None
+    except AccountPinError:
+        remembered = False
+    if not remembered:
+        print("Run 'tp-mcp auth' first, so the write tools are tied to one account.")
+        return False
     if not sys.stdin.isatty():
         print("Run this yourself in a terminal: it asks you to confirm. Nothing was changed.")
         return False
     print("An AI assistant connected here will be able to create, change and delete items on TrainingPeaks,")
     print("on the calendar of every athlete this account coaches.")
-    if input('Type "on" to confirm: ').strip().lower() != "on":
+    try:
+        answer = input('Type "on" to confirm: ')
+    except (KeyboardInterrupt, EOFError):
+        answer = ""
+    if answer.strip().lower() != "on":
         print("Nothing was changed.")
         return False
     return True
@@ -248,18 +254,18 @@ def cmd_writes(action: str = "status") -> int:
         return 1
     if action != "status":
         try:
-            set_writes(action == "on")
-        except OSError as e:
+            turn_writes_on() if action == "on" else turn_writes_off()
+        except (OSError, AccountPinError) as e:
             print(f"Error: could not change the switch ({type(e).__name__}).")
             return 1
-    if writes_enabled():
+    if switch_value() is not None:
         print("Write tools are ON for this machine.")
     else:
         print("Write tools are OFF for this machine. The MCP server only reads.")
     if action == "on":
         print("Restart any TrainingPeaks server that is already running to use them.")
     elif action == "off":
-        print("Servers that were started with the switch on stop writing now.")
+        print("Servers that were started with the switch on take no new writes from now.")
     return 0
 
 
