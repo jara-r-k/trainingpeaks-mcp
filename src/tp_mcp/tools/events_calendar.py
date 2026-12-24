@@ -15,6 +15,19 @@ from tp_mcp.tools._validation import (
 
 logger = logging.getLogger("tp-mcp")
 
+# Known event types from the TrainingPeaks event UI (web-form enum values).
+# Not exhaustive and not enforced here: the API reads an unknown one back as "Undefined".
+EVENT_TYPES = [
+    "RunningRoad", "RunningTrail", "RunningTrack", "RunningCrossCountry", "RunningOther",
+    "CyclingRoad", "CyclingMountain", "CyclingCyclocross", "CyclingTrack", "CyclingOther",
+    "SwimOpenWater", "SwimPool",
+    "MultisportTriathlon", "MultisportXterra", "MultisportDuathlon",
+    "MultisportAquabike", "MultisportAquathon", "MultisportOther",
+    "RowingRegatta", "RowingOther",
+    "SnowAlpine", "SnowNordic", "SnowSkiMountaineering", "SnowSnowshoe", "SnowOther",
+    "OtherAdventure", "OtherObstacle", "OtherSpeedSkate", "OtherOther",
+]
+
 DEFAULT_EVENT_RESULTS: list[dict[str, str]] = [
     {"resultType": "Division"},
     {"resultType": "Gender"},
@@ -223,7 +236,7 @@ async def tp_create_event(
     Args:
         name: Event name.
         date: Event date (YYYY-MM-DD).
-        event_type: Event type (e.g. 'RoadRunning', 'RunningTrack', 'Triathlon'); defaults to 'Other'.
+        event_type: Event type (e.g. 'RunningRoad', 'MultisportTriathlon'); defaults to 'OtherOther'.
         priority: Priority level ('A', 'B', or 'C'); defaults to 'C' if omitted.
         distance_km: Event distance in km (sent as distance + distanceUnits=Kilometers).
         ctl_target: Target CTL for the event.
@@ -259,7 +272,7 @@ async def tp_create_event(
                 "message": "Could not get athlete ID. Re-authenticate.",
             }
 
-        event_type = params.event_type or "Other"
+        event_type = params.event_type or "OtherOther"
         atp_priority = params.priority or "C"
         payload = _default_create_event_payload(
             athlete_id=int(athlete_id),

@@ -92,6 +92,7 @@ from tp_mcp.tools import (
     tp_upload_workout_file,
     tp_validate_structure,
 )
+from tp_mcp.tools.events_calendar import EVENT_TYPES
 from tp_mcp.tools.workouts import SPORT_TYPE_MAP
 from tp_mcp.write_switch import switch_value
 
@@ -304,7 +305,7 @@ TOOLS = [
                     "description": "Optional comma-separated tags",
                 },
                 "feeling": {"type": "integer", "description": "Feeling score 0-10"},
-                "rpe": {"type": "integer", "description": "RPE score 1-10"},
+                "rpe": {"type": "integer", "description": "RPE score 0-10"},
                 "is_hidden": {
                     "type": "boolean",
                     "description": "Whether to hide the workout",
@@ -340,7 +341,7 @@ TOOLS = [
                 "athlete_comment": {"type": "string"},
                 "coach_comment": {"type": "string"},
                 "feeling": {"type": "integer", "description": "0-10"},
-                "rpe": {"type": "integer", "description": "1-10"},
+                "rpe": {"type": "integer", "description": "0-10"},
                 "is_hidden": {
                     "type": "boolean",
                     "description": "Whether to hide the workout",
@@ -940,13 +941,7 @@ TOOLS = [
             "properties": {
                 "name": {"type": "string"},
                 "date": {"type": "string", "description": "YYYY-MM-DD"},
-                "event_type": {
-                    "type": "string",
-                    "description": (
-                        "e.g. Triathlon, MultisportTriathlon, RoadRunning,"
-                        " RoadCycling, MountainBiking, OpenWaterSwimming, Other"
-                    ),
-                },
+                "event_type": {"type": "string", "enum": EVENT_TYPES},
                 "priority": {"type": "string", "enum": ["A", "B", "C"]},
                 "distance_km": {"type": "number"},
                 "ctl_target": {"type": "number"},
@@ -964,7 +959,7 @@ TOOLS = [
                 "event_id": {"type": "string"},
                 "name": {"type": "string"},
                 "date": {"type": "string"},
-                "event_type": {"type": "string"},
+                "event_type": {"type": "string", "enum": EVENT_TYPES},
                 "priority": {"type": "string", "enum": ["A", "B", "C"]},
                 "distance_km": {"type": "number"},
                 "ctl_target": {"type": "number"},
