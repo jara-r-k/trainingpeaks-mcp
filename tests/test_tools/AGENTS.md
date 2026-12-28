@@ -4,7 +4,7 @@
 # test_tools
 
 ## Purpose
-One test file per tool domain, covering all 52 tool handlers. Tests mock the TP API at the `TPClient` level — no real HTTP calls. Each file tests the happy path plus key error cases (auth expiry, 404, validation failure).
+Tool tests by domain. Tests mock the TP API at the `TPClient` level — no real HTTP calls. Each file tests the happy path plus key error cases (auth expiry, 404, validation failure).
 
 ## Key Files
 
@@ -23,6 +23,7 @@ One test file per tool domain, covering all 52 tool handlers. Tests mock the TP 
 | `test_library.py` | Tests for workout library CRUD and scheduling |
 | `test_metrics.py` | Tests for health metrics logging and retrieval |
 | `test_new_workouts.py` | Tests for new workout creation edge cases |
+| `test_plans.py`, `test_plan_writes.py` | Plan reads and writes |
 | `test_peaks.py` | Tests for `tp_get_peaks` and `tp_get_workout_prs` |
 | `test_prepare_compute.py` | Tests for interval structure computation |
 | `test_prepare_compute_realistic.py` | Realistic multi-block interval structure tests |
@@ -36,15 +37,14 @@ One test file per tool domain, covering all 52 tool handlers. Tests mock the TP 
 ## For AI Agents
 
 ### Working In This Directory
-- New tool → new test file named `test_<tool_module>.py`.
+- Extend the domain tests. For a new module use `test_<module>.py`.
 - Use `mock_credential` fixture from root `conftest.py` to avoid real auth.
-- Mock `TPClient` at `tp_mcp.client.http.TPClient` or patch the specific method called.
+- Patch where used, e.g. `tp_mcp.tools.workouts.TPClient`, or mock the method called.
 - Always test: happy path, auth error (401), not-found (404), and at least one validation error.
 - `test_coach_support.py` tests the `athlete_override` context var injection — run it when modifying dispatch logic in `server.py`.
 
 ### Testing Requirements
 ```bash
-python3 -m pytest tests/test_tools/ -v
 python3 -m pytest tests/test_tools/test_workouts.py -v   # Single domain
 ```
 

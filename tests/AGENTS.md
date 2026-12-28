@@ -21,19 +21,18 @@ Full pytest test suite mirroring the `src/tp_mcp/` structure. All tests mock the
 |-----------|---------|
 | `test_auth/` | Tests for all three auth backends (see `test_auth/AGENTS.md`) |
 | `test_client/` | Tests for HTTP client, cache, and Pydantic models (see `test_client/AGENTS.md`) |
-| `test_tools/` | One test file per tool handler (see `test_tools/AGENTS.md`) |
+| `test_tools/` | Tests grouped by domain (see `test_tools/AGENTS.md`) |
 
 ## For AI Agents
 
 ### Working In This Directory
-- New tool → new test file at `test_tools/test_<tool_name>.py`.
-- Import fixtures from `conftest.py` rather than re-defining mocks inline.
-- Never make real HTTP calls; patch `tp_mcp.client.http.httpx.AsyncClient`.
+- Extend the domain tests. For a new module use `test_tools/test_<module>.py`.
+- Reuse fixtures from `conftest.py`.
+- Never make real HTTP calls. Mock `TPClient` in the tool module. For client tests use `mock_httpx_client` to patch `tp_mcp.client.http.httpx.AsyncClient`.
 - `TEST_COOKIE`, `TEST_ATHLETE_ID`, `TEST_EMAIL` constants are defined in `conftest.py`.
 
 ### Testing Requirements
 ```bash
-python3 -m pytest tests/ -v                   # Full suite
 python3 -m pytest tests/test_tools/ -v        # Tools only
 python3 -m pytest tests/test_auth/ -v         # Auth only
 python3 -m pytest tests/test_client/ -v       # Client only
