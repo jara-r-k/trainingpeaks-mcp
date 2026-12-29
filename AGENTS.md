@@ -30,11 +30,11 @@ Python MCP server (v2.0.0) that serves read tools to AI assistants (Claude Code/
 ## For AI Agents
 
 ### Working In This Directory
-- `origin` is someone else's project (JamsusMaximus/trainingpeaks-mcp). Never push, or open a pull request, issue or comment there, without the owner's yes in the conversation, each time.
-- Never `git add`, `git commit` or `git push` in the main checkout. For a change the owner asked for, use a `.worktrees/` lane, push to `fork`, then run `gh pr create --repo jara-r-k/trainingpeaks-mcp --base main`. Always pass `--repo` (owner, 2026-12-29).
+- `origin` is someone else's project (JamsusMaximus/trainingpeaks-mcp). Never open a pull request, issue or comment there without the owner's yes in the conversation, each time.
+- Never `git add`, `git commit` or `git push` in the main checkout. Never push to `origin`. For a change the owner asked for, use a `.worktrees/` lane, push only to `fork`, then run `gh pr create --repo jara-r-k/trainingpeaks-mcp --base main`. Always pass `--repo` (owner, 2026-12-29).
 - Read this whole file before any changes — the sections at the end contain critical gotchas.
 - The `tp-mcp` CLI entrypoint is defined in `pyproject.toml` → `tp_mcp.cli:main`.
-- Python ≥3.10 required; use `pip install -e ".[dev]"` in a separate environment for dev setup. Never run `uv sync` or `uv run` in the main checkout: they rebuild the `.venv` the live connector runs from.
+- Never run `uv sync` or `uv run` here: they rebuild the `.venv` the live connector runs from. Never `pip install` into that `.venv` without the owner's yes. For development, use Python ≥3.10 in a separate throwaway environment.
 - ruff line-length is 120 (NOT 88) — never "fix" to 88.
 
 ### Testing Requirements
@@ -105,12 +105,12 @@ src/tp_mcp/
     └── ...            # One or more handlers per file
 ```
 
-**Key invariant**: one domain = one file. A tool for a new domain → new file.
+**Key invariant**: one domain = one file. Create a new file only for a new domain.
 
 ## Dev Commands
 
 ```bash
-pip install -e ".[dev]"           # Install with dev deps
+pip install -e ".[dev]"           # Install with dev deps (throwaway environment only)
 python3 -m pytest tests/ -v      # Run tests
 mypy src/                         # Type checking
 ruff check src/                   # Linting
@@ -129,8 +129,12 @@ tp-mcp auth-status                # Check auth
 
 ## Success Criteria Patterns
 
-**New tool**: Create `tools/new_tool.py` with handler → add import to `tools/__init__.py` →
-register in `server.py` (a read tool also goes in `READ_TOOLS`; every other tool is a write tool, behind the switch, unless it is in `GUARDED_ONLY_TOOLS`) → create `tests/test_tools/test_new_tool.py` → all tests pass.
+**New MCP tool**
+
+1. Add the async function to its domain module. Create a file only for a new domain.
+2. From `src/tp_mcp/`, re-export it in `tools/__init__.py`. Add a `TOOLS` entry and `@_handler` wrapper in `server.py`.
+3. Only read-only tools belong in `READ_TOOLS`. Writes require the owner’s switch. `GUARDED_ONLY_TOOLS` never reach MCP. Keep `tp_apply_training_plan` unregistered.
+4. Extend the domain tests and check dispatch in `tests/test_server_functional.py`. The full suite must pass.
 
 **Bug fix**: Reproduce with a failing test → fix → test passes → no other tests break.
 
