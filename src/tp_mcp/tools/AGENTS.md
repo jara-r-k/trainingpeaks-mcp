@@ -4,7 +4,7 @@
 # tools
 
 ## Purpose
-One file per tool handler. Each file contains one or more async handler functions that accept named arguments, call `TPClient`, and return a plain dict result. The `__init__.py` re-exports all handlers; `server.py` imports them and registers them in the `TOOLS` list and `_TOOL_HANDLERS` dispatch map.
+Use one file per domain. Async functions take named arguments and return dicts. See `__init__.py` for exports and `../server.py` for registration and availability.
 
 ## Key Files
 
@@ -24,6 +24,7 @@ One file per tool handler. Each file contains one or more async handler function
 | `metrics.py` | `tp_log_metrics`, `tp_get_metrics`, `tp_get_nutrition` |
 | `notes.py` | `tp_create_note`, `tp_delete_note`, `tp_get_note`, `tp_get_notes`, `tp_update_note`, `tp_get_note_comments`, `tp_add_note_comment` |
 | `peaks.py` | `tp_get_peaks`, `tp_get_workout_prs` |
+| `plans.py` | Training plans and plan workouts. Keep `tp_apply_training_plan` unregistered and `GUARDED_ONLY_TOOLS` off MCP. |
 | `profile.py` | `tp_get_profile`, `tp_list_athletes` |
 | `refresh_auth.py` | `tp_refresh_auth` — extracts fresh cookie from browser and stores it |
 | `settings.py` | `tp_get_athlete_settings`, `tp_update_ftp`, `tp_update_hr_zones`, `tp_update_speed_zones`, `tp_update_nutrition`, `tp_get_pool_length_settings` |
@@ -35,8 +36,8 @@ One file per tool handler. Each file contains one or more async handler function
 ## For AI Agents
 
 ### Working In This Directory
-- **One tool = one file.** New tools get a new file; never add to an existing file unless you're adding a closely related tool in the same domain grouping (e.g. notes CRUD all live in `notes.py`).
-- After creating a new tool file: add its import to `__init__.py`, register it in `server.py` `TOOLS` list and `@_handler` decorator, create `tests/test_tools/test_<name>.py`.
+- Extend the domain module (e.g. `notes.py`). Create a module only for a new domain.
+- Re-export new MCP tools in `__init__.py`. Add a `TOOLS` entry and `@_handler` wrapper in `../server.py`. Only read-only tools go in `READ_TOOLS`. Extend the domain tests.
 - `SPORT_TYPE_MAP` in `workouts.py` is the single source of truth for sport enum values — `server.py` imports it for tool schema validation.
 - The `athlete_override` context variable (set in `server.py` before dispatch) is read by `TPClient` — tools do not need to handle athlete routing themselves.
 - Field name gotcha: list endpoint returns `title`; detail endpoint returns `workoutTitle`. The `WorkoutSummary` Pydantic model in `client/models.py` handles this via `field_validator`.
@@ -46,14 +47,14 @@ One file per tool handler. Each file contains one or more async handler function
 python3 -m pytest tests/test_tools/ -v
 python3 -m pytest tests/test_tools/test_workouts.py -v  # Specific tool
 ```
-- Each tool test file mocks `TPClient` and `get_credential`.
+- Mock `TPClient` where the domain module looks it up. Mock credentials when needed.
 - Test happy path + at least one error case (e.g. 404, auth expiry).
 
 ### Common Patterns
 - Return `{"success": True, ...data}` on success.
 - Return `{"isError": True, "error_code": "...", "message": "..."}` on failure.
 - Use `_validation.py` helpers for shared input validation (dates, sport types).
-- All handlers are `async def` and receive named keyword arguments from `server.py` dispatch.
+- The async `@_handler` wrapper in `../server.py` takes one `args` dict and passes named arguments to the async domain function.
 
 ## Dependencies
 

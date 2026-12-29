@@ -22,24 +22,23 @@ The core MCP server package. Implements the TrainingPeaks tools (read tools alwa
 |-----------|---------|
 | `auth/` | Cookie storage, browser extraction, token exchange, validation (see `auth/AGENTS.md`) |
 | `client/` | Async HTTP client, response caching, Pydantic models, athlete context var (see `client/AGENTS.md`) |
-| `tools/` | One file per tool handler (see `tools/AGENTS.md`) |
+| `tools/` | One file per domain (see `tools/AGENTS.md`) |
 
 ## For AI Agents
 
 ### Working In This Directory
-- `server.py` is the single source of truth for tool registration. Every tool must appear in three places: `TOOLS` list, `_TOOL_HANDLERS` dict (via `@_handler`), and imported from `tools/__init__.py`. Names in `READ_TOOLS` are always callable over MCP; never add a tool there that changes anything on TrainingPeaks. Every other tool needs the write switch, except `GUARDED_ONLY_TOOLS`, which are never served.
+- Register tools in `server.py`. Import each from `tools/__init__.py`, add its schema to `TOOLS` and use `@_handler` to populate `_TOOL_HANDLERS`. Never put a tool that changes TrainingPeaks in `READ_TOOLS`. Reads are always available. Writes require the owner’s switch. `GUARDED_ONLY_TOOLS` are never served.
 - The `_ATHLETE_EXEMPT_TOOLS` set in `server.py` controls which tools do NOT get an injected `athlete` parameter — update it for any tool that operates at account level rather than athlete level.
 - `sanitise_result()` is called at the dispatch layer in `server.py` — individual tool handlers must never log or return raw cookie/token values.
 - Logging goes to `sys.stderr`; `sys.stdout` is reserved for the MCP stdio protocol.
 
 ### Testing Requirements
 ```bash
-python3 -m pytest tests/ -v              # Full suite
 python3 -m pytest tests/test_server_functional.py -v  # Server dispatch tests
 ```
 
 ### Common Patterns
-- Tool handlers are async functions accepting a single `args: dict` parameter.
+- Each async `@_handler` wrapper takes one `args` dict and calls the async domain function with named arguments.
 - Errors are returned as dicts with `isError: True`, `error_code`, and `message` keys.
 - The `athlete_override` context variable in `client/context.py` carries the coach's target athlete ID through async call chains without thread-local state.
 
