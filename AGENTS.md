@@ -3,6 +3,8 @@
 # trainingpeaks-mcp
 <!-- schema_version: 1 -->
 
+Canonical instructions for this project, for every agent and provider.
+
 ## Purpose
 Python MCP server (v2.0.0) that serves read tools to AI assistants (Claude Code/Desktop) via stdio transport. Write tools are served only on a machine where the owner ran `tp-mcp writes on`; never turn that switch on yourself. Read tools leave TrainingPeaks state unchanged; the fitness report and workout analysis tools use query POSTs. Operates entirely through TrainingPeaks' internal cookie-based API — no official API key. Cookie extracted from user's browser session is exchanged for a JWT token, which is used for all subsequent requests. Published open-source under MIT by JamsusMaximus.
 
@@ -28,10 +30,12 @@ Python MCP server (v2.0.0) that serves read tools to AI assistants (Claude Code/
 ## For AI Agents
 
 ### Working In This Directory
-- `origin` is someone else's project (JamsusMaximus/trainingpeaks-mcp). Never push, or open a pull request, issue or comment there, without the owner's yes in the conversation.
-- Never `git add`, `git commit` or `git push` in the main checkout. For a change the owner asked for, use a `.worktrees/` lane, push to `fork`, then run `gh pr create --repo jara-r-k/trainingpeaks-mcp --base main`. Always pass `--repo`.
+- `origin` is someone else's project (JamsusMaximus/trainingpeaks-mcp). Never push, or open a pull request, issue or comment there, without the owner's yes in the conversation, each time.
+- Never `git add`, `git commit` or `git push` in the main checkout. For a change the owner asked for, use a `.worktrees/` lane, push to `fork`, then run `gh pr create --repo jara-r-k/trainingpeaks-mcp --base main`. Always pass `--repo` (owner, 2026-12-29).
 - Read this whole file before any changes — the sections at the end contain critical gotchas.
-- Never run `uv sync` or `uv run` here: they rebuild the `.venv` the live connector runs from. Never `pip install` into that `.venv` without the owner's yes. For development, use Python ≥3.10 in a separate throwaway environment.
+- The `tp-mcp` CLI entrypoint is defined in `pyproject.toml` → `tp_mcp.cli:main`.
+- Python ≥3.10 required; use `pip install -e ".[dev]"` in a separate environment for dev setup. Never run `uv sync` or `uv run` in the main checkout: they rebuild the `.venv` the live connector runs from.
+- ruff line-length is 120 (NOT 88) — never "fix" to 88.
 
 ### Testing Requirements
 ```bash
@@ -41,7 +45,7 @@ ruff check src/                       # Linting
 ```
 
 ### Common Patterns
-- Group related tools in one file per domain under `src/tp_mcp/tools/`.
+- One domain = one file in `src/tp_mcp/tools/`.
 - All tool results pass through `sanitise_result()` before reaching the MCP client.
 - Coach-account multi-athlete support is injected at dispatch time via `athlete_override` context var.
 
@@ -60,15 +64,7 @@ ruff check src/                       # Linting
 
 ## Project rules and reference
 
-References to `CLAUDE.md` sections, rules or numbered gotchas mean this `AGENTS.md`.
-
-## Compact Instructions
-
-When compacting, always preserve:
-- Modified files and their paths
-- Auth status (authenticated vs expired)
-- Any tool additions or changes to the MCP server
-- Which sport types were tested (field shape variance)
+Moved here from `CLAUDE.md` on 2026-12-20, below the MANUAL marker so regeneration keeps it. Where code or other documents cite `CLAUDE.md` (a section, or a rule or gotcha by number), they mean this file.
 
 > **Root principles**: See ~/projects/AGENTS.md §1–4 (Think Before Coding, Simplicity First,
 > Surgical Changes, Goal-Driven Execution). Apply them here — especially §3: touch only the file you need.
@@ -77,9 +73,9 @@ When compacting, always preserve:
 
 ## Tech Stack
 
-- **Python** tested on 3.10–3.14
+- **Python** ≥3.10 (tested 3.10–3.14)
 - **Pydantic** v2 — selective response models (`extra='ignore'`)
-- **Linting**: ruff (see Gotcha 6), mypy (py310)
+- **Linting**: ruff (line-length 120), mypy (py310)
 - **Testing**: pytest + pytest-asyncio (asyncio_mode = "auto")
 
 ## Architecture
@@ -105,13 +101,19 @@ src/tp_mcp/
     ├── _validation.py # Shared Pydantic input validation
     ├── workouts.py    # tp_get_workouts, tp_create_workout, etc.
     ├── fitness.py     # tp_get_fitness
-    └── analyze.py     # tp_analyze_workout
+    ├── analyze.py     # tp_analyze_workout
+    └── ...            # One or more handlers per file
 ```
+
+**Key invariant**: one domain = one file. A tool for a new domain → new file.
 
 ## Dev Commands
 
 ```bash
-pip install -e ".[dev]"           # Install with dev deps (throwaway environment only)
+pip install -e ".[dev]"           # Install with dev deps
+python3 -m pytest tests/ -v      # Run tests
+mypy src/                         # Type checking
+ruff check src/                   # Linting
 .venv/bin/tp-mcp serve            # Start MCP server (stdio)
 tp-mcp auth --from-browser chrome # Auth setup
 tp-mcp auth-status                # Check auth
@@ -119,7 +121,7 @@ tp-mcp auth-status                # Check auth
 
 ## Testing
 
-- Tests mirror source: `tests/test_tools/test_<module>.py`
+- Tests mirror source: `tests/test_tools/test_[tool].py`
 - `conftest.py` provides `mock_keyring`, fake cookie/athlete fixtures
 - Auth mocked in all tests — no real TP calls in CI
 - `test_server_functional.py` for integration-level server tests
@@ -127,12 +129,8 @@ tp-mcp auth-status                # Check auth
 
 ## Success Criteria Patterns
 
-**New MCP tool**
-
-1. Add the async function to its domain module. Create a file only for a new domain.
-2. From `src/tp_mcp/`, re-export it in `tools/__init__.py`. Add a `TOOLS` entry and `@_handler` wrapper in `server.py`.
-3. Only read-only tools belong in `READ_TOOLS`. Writes require the owner’s switch. `GUARDED_ONLY_TOOLS` never reach MCP. Keep `tp_apply_training_plan` unregistered.
-4. Extend the domain tests and check dispatch in `tests/test_server_functional.py`. The full suite must pass.
+**New tool**: Create `tools/new_tool.py` with handler → add import to `tools/__init__.py` →
+register in `server.py` (a read tool also goes in `READ_TOOLS`; every other tool is a write tool, behind the switch, unless it is in `GUARDED_ONLY_TOOLS`) → create `tests/test_tools/test_new_tool.py` → all tests pass.
 
 **Bug fix**: Reproduce with a failing test → fix → test passes → no other tests break.
 
@@ -161,3 +159,11 @@ fields → test with multiple sport types (bike, run, swim have different field 
 8. **Result sanitisation**: Tool results are scrubbed for auth-related keys before returning
    to Claude. Never log or return cookie/token values.
 9. **Wiki raw/ safety**: This project is part of the ~/projects/ LLM Wiki. Never write to ~/projects/raw/ — that layer is human-curated and immutable. See ~/projects/AGENTS.md for the full wiki schema.
+
+## Compact Instructions
+
+When compacting, always preserve:
+- Modified files and their paths
+- Auth status (authenticated vs expired)
+- Any tool additions or changes to the MCP server
+- Which sport types were tested (field shape variance)
