@@ -16,8 +16,9 @@ from tp_mcp.tools._validation import (
 logger = logging.getLogger("tp-mcp")
 
 # Known event types from the TrainingPeaks event UI (web-form enum values).
-# The create and update tool schemas offer exactly this list as an enum, so the server refuses any other value
-# (the API would read it back as "Undefined"). Not checked against a live account: add a missing type here.
+# The create and update tool schemas offer exactly this list as an enum, so the server refuses any other value.
+# Old labels such as "Other", "Triathlon" and "RoadCycling" read back as "Undefined" (upstream #76); what the
+# API does with other unlisted values is unknown. Not checked against a live account: add a missing type here.
 EVENT_TYPES = [
     "RunningRoad", "RunningTrail", "RunningTrack", "RunningCrossCountry", "RunningOther",
     "CyclingRoad", "CyclingMountain", "CyclingCyclocross", "CyclingTrack", "CyclingOther",

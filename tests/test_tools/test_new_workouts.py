@@ -198,10 +198,13 @@ class TestCreateWorkoutWithStructure:
     @pytest.mark.parametrize("rpe", [-1, 11])
     async def test_create_rpe_out_of_bounds(self, rpe):
         """RPE < 0 or > 10 should be rejected; 0 is a valid low-end /10 value."""
-        result = await tp_create_workout(
-            date_str="2026-03-01", sport="Run", title="Bad",
-            duration_minutes=30, rpe=rpe,
-        )
+        with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
+            result = await tp_create_workout(
+                date_str="2026-03-01", sport="Run", title="Bad",
+                duration_minutes=30, rpe=rpe,
+            )
+
+        mock_client.assert_not_called()
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 
@@ -410,8 +413,10 @@ class TestUpdateWorkout:
     @pytest.mark.parametrize("rpe", [-1, 11])
     async def test_update_rpe_out_of_bounds(self, rpe):
         """RPE < 0 or > 10 should be rejected on update too."""
-        result = await tp_update_workout(workout_id="1001", rpe=rpe)
+        with patch("tp_mcp.tools.workouts.TPClient") as mock_client:
+            result = await tp_update_workout(workout_id="1001", rpe=rpe)
 
+        mock_client.assert_not_called()
         assert result["isError"] is True
         assert result["error_code"] == "VALIDATION_ERROR"
 

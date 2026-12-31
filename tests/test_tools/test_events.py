@@ -13,6 +13,7 @@ from tp_mcp.tools.events_calendar import (
     tp_get_events,
     tp_get_focus_event,
     tp_get_next_event,
+    tp_update_event,
 )
 from tp_mcp.tools.notes import (
     tp_add_note_comment,
@@ -21,6 +22,17 @@ from tp_mcp.tools.notes import (
     tp_get_note_comments,
     tp_update_note,
 )
+
+# Written out here, not imported: a type dropped from or added to the server's list must fail.
+EXPECTED_EVENT_TYPES = [
+    "RunningRoad", "RunningTrail", "RunningTrack", "RunningCrossCountry", "RunningOther",
+    "CyclingRoad", "CyclingMountain", "CyclingCyclocross", "CyclingTrack", "CyclingOther",
+    "SwimOpenWater", "SwimPool",
+    "MultisportTriathlon", "MultisportXterra", "MultisportDuathlon", "MultisportAquabike", "MultisportAquathon", "MultisportOther",
+    "RowingRegatta", "RowingOther",
+    "SnowAlpine", "SnowNordic", "SnowSkiMountaineering", "SnowSnowshoe", "SnowOther",
+    "OtherAdventure", "OtherObstacle", "OtherSpeedSkate", "OtherOther",
+]
 
 
 class TestGetFocusEvent:
@@ -126,6 +138,7 @@ class TestCreateEvent:
         assert result["event_id"] == 501
         assert mock_instance.post.call_args[0][0] == "/fitness/v6/athletes/123/event"
         payload = mock_instance.post.call_args[1]["json"]
+        assert payload["eventType"] == "MultisportTriathlon"
         assert payload["personId"] == 123
         assert payload["atpPriority"] == "A"
         assert payload["eventDate"] == "2026-09-15"
@@ -162,8 +175,22 @@ class TestCreateEvent:
 
         schema = next(t for t in TOOLS if t.name == tool).inputSchema
         offered = schema["properties"]["event_type"].get("enum", [])
-        assert "OtherOther" in offered and "MultisportTriathlon" in offered
-        assert not {"Other", "Triathlon", "RoadRunning"} & set(offered)
+        assert sorted(offered) == sorted(EXPECTED_EVENT_TYPES)
+
+    @pytest.mark.asyncio
+    async def test_update_sends_the_event_type(self):
+        found = APIResponse(success=True, data=[{"id": 1, "eventType": "RunningRoad"}])
+        with patch("tp_mcp.tools.events_calendar.TPClient") as mock_client:
+            mock_instance = AsyncMock()
+            mock_instance.ensure_athlete_id = AsyncMock(return_value=123)
+            mock_instance.get = AsyncMock(return_value=found)
+            mock_instance.put = AsyncMock(return_value=APIResponse(success=True, data=None))
+            mock_client.return_value.__aenter__.return_value = mock_instance
+
+            result = await tp_update_event(event_id="1", event_type="MultisportTriathlon")
+
+        assert result["success"] is True
+        assert mock_instance.put.call_args[1]["json"]["eventType"] == "MultisportTriathlon"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -178,16 +205,17 @@ class TestCreateEvent:
 
         handler = AsyncMock(return_value={"success": True})
         every_tool = server_module.READ_TOOLS | server_module.WRITE_TOOLS
-        request = CallToolRequest(
-            method="tools/call",
-            params=CallToolRequestParams(name=tool, arguments={**arguments, "event_type": "Triathlon"}),
-        )
+        # A named athlete skips the account lookup a write otherwise makes before its handler.
+        arguments = {**arguments, "event_type": "Triathlon", "athlete": "9900001"}
+        request = CallToolRequest(method="tools/call", params=CallToolRequestParams(name=tool, arguments=arguments))
         with (
             patch.object(server_module, "available_tools", return_value=every_tool),
             patch.dict(server_module._TOOL_HANDLERS, {tool: handler}),
+            patch.object(server_module, "TPClient") as account_client,
         ):
             result = (await server_module.server.request_handlers[CallToolRequest](request)).root
 
+        account_client.assert_not_called()
         assert result.isError is True
         assert "Input validation error" in result.content[0].text
         handler.assert_not_awaited()
