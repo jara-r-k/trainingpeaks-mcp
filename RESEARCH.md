@@ -2,7 +2,7 @@
 
 ## Overview
 
-trainingpeaks-mcp is a Python MCP (Model Context Protocol) server exposing 51 tools for TrainingPeaks integration. It enables Claude Code (and other MCP clients) to read and write TrainingPeaks data — workouts, fitness metrics, events, equipment, nutrition, and athlete profiles. The engineering constraints include: cookie-based authentication (no official OAuth API), rate limiting from the TP API, 51 tools that must remain backward-compatible, and Pydantic-based response parsing that must handle inconsistent API field shapes across sport types and subscription tiers.
+trainingpeaks-mcp serves TrainingPeaks tools over MCP. Reads are available by default. Write tools require the owner’s per-machine switch. Keep existing tool interfaces compatible and account for cookie authentication, rate limits and response fields that vary by sport and subscription tier.
 
 ---
 
@@ -86,7 +86,7 @@ The invariant: Pydantic models are the single source of truth for response shape
 ### One Tool Per File Architecture
 
 **Date:** 2025-12 (retrospective)
-**Status:** Kept
+**Status:** Superseded. See [the package guide](src/tp_mcp/AGENTS.md) for current registration and dispatch.
 
 **Problem Statement:**
 With 51 tools, code organisation is critical. How do we structure tools for maintainability?
@@ -105,15 +105,11 @@ With 51 tools, code organisation is critical. How do we structure tools for main
    - Result: Each file is self-contained with its own imports, handler, and helper functions. Easy to find, easy to test (one test file per tool), easy to add new tools without touching existing code. `server.py` registers all tools from the directory.
    - Verdict: Kept.
 
-**Current Approach:**
-- `src/tp_mcp/tools/` contains one Python file per tool (51 files)
-- `server.py` imports and registers all tools
-- Each tool file exports a single handler function
-- Tests mirror the structure: `tests/test_tools/test_[tool_name].py`
+**Current approach in this fork**
 
-The invariant: one tool = one file. New tools are added by creating a new file, not modifying existing ones.
+Use one file per domain in `src/tp_mcp/tools/`. For example, `notes.py` groups note and comment operations. Extend the domain tests under `tests/test_tools/`. [server.py](src/tp_mcp/server.py) decides which tools are available over MCP.
 
-**What Did NOT Survive:**
+**Rejected in the 2025 retrospective:**
 - Monolithic tools file (unmaintainable at 51 tools)
 - Domain-grouped files (subjective grouping, still grew large)
 
@@ -164,5 +160,5 @@ When multiple tools execute concurrently (e.g. Claude calls `tp_get_workouts` an
 
 ## References
 
-- [CLAUDE.md](CLAUDE.md) — Tool list, auth setup, development workflow
+- [AGENTS.md](AGENTS.md) — Tool registration, auth setup and development workflow
 - [Pretext pattern catalogue](~/Obsidian/ClaudeHub/references/pretext-pattern-catalogue.md)
