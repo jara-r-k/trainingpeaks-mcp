@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from mcp.types import CallToolRequest, CallToolRequestParams
 
 from tp_mcp.client.http import APIResponse, ErrorCode
 from tp_mcp.tools.availability import tp_create_availability, tp_get_availability
@@ -163,6 +164,33 @@ class TestCreateEvent:
         offered = schema["properties"]["event_type"].get("enum", [])
         assert "OtherOther" in offered and "MultisportTriathlon" in offered
         assert not {"Other", "Triathlon", "RoadRunning"} & set(offered)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "tool, arguments",
+        [
+            ("tp_create_event", {"name": "Race", "date": "2026-10-01"}),
+            ("tp_update_event", {"event_id": "1"}),
+        ],
+    )
+    async def test_server_refuses_an_unlisted_type(self, tool, arguments):
+        import tp_mcp.server as server_module
+
+        handler = AsyncMock(return_value={"success": True})
+        every_tool = server_module.READ_TOOLS | server_module.WRITE_TOOLS
+        request = CallToolRequest(
+            method="tools/call",
+            params=CallToolRequestParams(name=tool, arguments={**arguments, "event_type": "Triathlon"}),
+        )
+        with (
+            patch.object(server_module, "available_tools", return_value=every_tool),
+            patch.dict(server_module._TOOL_HANDLERS, {tool: handler}),
+        ):
+            result = (await server_module.server.request_handlers[CallToolRequest](request)).root
+
+        assert result.isError is True
+        assert "Input validation error" in result.content[0].text
+        handler.assert_not_awaited()
 
 
 class TestDeleteEvent:

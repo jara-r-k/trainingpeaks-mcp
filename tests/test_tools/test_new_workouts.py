@@ -407,6 +407,22 @@ class TestUpdateWorkout:
         assert put_payload["rpe"] == 0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("rpe", [-1, 11])
+    async def test_update_rpe_out_of_bounds(self, rpe):
+        """RPE < 0 or > 10 should be rejected on update too."""
+        result = await tp_update_workout(workout_id="1001", rpe=rpe)
+
+        assert result["isError"] is True
+        assert result["error_code"] == "VALIDATION_ERROR"
+
+    @pytest.mark.parametrize("tool", ["tp_create_workout", "tp_update_workout"])
+    def test_tool_schema_states_the_rpe_scale_from_zero(self, tool):
+        from tp_mcp.server import TOOLS
+
+        schema = next(t for t in TOOLS if t.name == tool).inputSchema
+        assert "0-10" in schema["properties"]["rpe"]["description"]
+
+    @pytest.mark.asyncio
     async def test_update_date_only_sets_midnight(self):
         """Date-only updates should keep the existing midnight behavior."""
         existing = {"workoutId": 1001, "workoutDay": "2026-03-01T00:00:00"}
